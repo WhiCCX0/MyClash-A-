@@ -5,7 +5,7 @@
  * 本仓库：https://github.com/WhiCCX0/MyClash-A-
  * 脚本链接：https://raw.githubusercontent.com/WhiCCX0/MyClash-A-/main/Script/Script.js
  * 附加功能：Claude 固定出口、Gemini Web / AI Studio 独立分流（构建时自动注入）
- * 构建基于上游提交：59ddac41325bfa15c41c59ee8253bb8f75a39567
+ * 构建基于上游提交：80c5747608f2f1a55c5d98009a54606eeb091f81
  * 友情推荐，非常好用、省电且内存占用低的代理软件：https://github.com/appshubcc/Bettbox
  */
 
@@ -50,8 +50,8 @@ const ruleOptionsEnable = {
 // 定义前置规则
 const prefixRules = [
   // 私有网络直连
-  'RULE-SET,private,直连',
-  'RULE-SET,private_ip,直连,no-resolve',
+  'RULE-SET,private,DIRECT',
+  'RULE-SET,private_ip,DIRECT,no-resolve',
 
   // 国内直连
   'RULE-SET,geolocation-cn,直连',
@@ -1229,7 +1229,7 @@ const commonDnsRegex = new RegExp(
 
 // 国内外 DNS 定义
 const chinaDNS = ['223.5.5.5#DIRECT', '119.29.29.29#DIRECT'];
-const foreignDNS = ['https://cloudflare-dns.com/dns-query#默认代理', 'https://dns.google/dns-query#默认代理'];
+const foreignDNS = ['1.1.1.1#默认代理', 'https://dns.google/dns-query#默认代理'];
 const defaultDNS = ['114.114.114.114#DIRECT', 'tls://223.5.5.5#DIRECT', 'https://1.12.12.12/dns-query#DIRECT'];
 const proxyServerDNS = ['114.114.114.114#DIRECT', 'tls://223.5.5.5#DIRECT', 'https://doh.pub/dns-query#DIRECT'];
 
@@ -1621,6 +1621,7 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
     }),
     nameserver: foreignDNS,
     'nameserver-policy': {
+      '*': 'system',
       'rule-set:private': 'system',
       'rule-set:douyin': ['180.184.1.1#DIRECT', '180.184.2.2#DIRECT'],
       'rule-set:cn': chinaDNS,
@@ -1631,7 +1632,6 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
 
   const hosts = {
     'doh.pub': ['1.12.12.12', '120.53.53.53'],
-    'cloudflare-dns.com': ['1.1.1.1', '1.0.0.1'],
     'dns.google': ['8.8.8.8', '8.8.4.4'],
 
     // 解决谷歌商店无法下载的问题
@@ -1686,7 +1686,7 @@ function main(config) {
     ...functionalRules,
     'RULE-SET,geolocation-!cn,默认代理',
     'RULE-SET,cn_ip,直连',
-    'RULE-SET,private_ip,直连',
+    'RULE-SET,private_ip,DIRECT',
     ...functionalIpRules,
     `MATCH,${ruleOptionsEnable.极简国内外分流模式 ? '默认代理' : '漏网之鱼'}`,
     'NETWORK,UDP,REJECT',
@@ -1717,7 +1717,7 @@ function main(config) {
     'write-to-system': false,
     server: 'ntp.aliyun.com',
     port: 123,
-    interval: 60,
+    interval: 360,
   };
 
   newConfig['tun'] = {
