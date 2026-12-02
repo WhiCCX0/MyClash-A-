@@ -3,6 +3,9 @@ const fs = require('node:fs');
 const { patch, parseAnthropicSource } = require('./claude-route.cjs');
 const { parseGeminiConfig, patchGemini } = require('./gemini-route.cjs');
 const files = ['Script/mihomoScript.js', 'Script/Script.js'];
+// 临时回滚：上游 f249621（DNS 处理重构）上线后出现「直连解析失败 / 无法上网」反馈，
+// 先钉住最后一个已知可用提交（80c5747）重建产物，定位完成后置空以跟随上游 HEAD。
+const PINNED_UPSTREAM_SHA = '80c5747608f2f1a55c5d98009a54606eeb091f81';
 // 上游配置模板原样跟随：不注入 fork 头注释与路由，仅做换行归一与结构校验。
 const configFiles = ['Config/mihomoConfig.yaml', 'Config/mihomoConfigLite.yaml'];
 const RESERVED_NODE_NAMES = ['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE', 'GLOBAL', '直连'];
@@ -174,35 +177,36 @@ async function main() {
   if (!meta || typeof meta !== 'object' || !/^[a-f0-9]{40}$/.test(meta.sha)) {
     throw Error('Invalid upstream SHA');
   }
+  const upstreamSha = PINNED_UPSTREAM_SHA || meta.sha;
   const anthropicRules = parseAnthropicSource(anthropicSource);
   console.log('Anthropic canonical rules: ' + anthropicRules.length);
 
   // Fetch and build both upstream scripts concurrently.
   const buildTasks = files.map(async (file) => {
-    const rawSource = await get('https://raw.githubusercontent.com/AIsouler/MyClash/' + meta.sha + '/' + file);
+    const rawSource = await get('https://raw.githubusercontent.com/AIsouler/MyClash/' + upstreamSha + '/' + file);
     const hardened = hardenUpstreamSource(rawSource);
     const patched = patchGemini(patch(hardened, cfg.node_name, anthropicRules), geminiCfg);
-    const built = applyForkHeader(patched, file, meta.sha);
+    const built = applyForkHeader(patched, file, upstreamSha);
     return [file, built];
   });
   const builtEntries = await Promise.all(buildTasks);
 
   for (const [file, content] of builtEntries) {
     fs.writeFileSync(file, content);
-    console.log(file + ' built at ' + meta.sha);
+    console.log(file + ' built at ' + upstreamSha);
   }
 
   // 配置模板单独取用，与脚本共用同一上游 SHA。
   const configEntries = await Promise.all(
     configFiles.map(async (file) => {
-      const rawSource = await get('https://raw.githubusercontent.com/AIsouler/MyClash/' + meta.sha + '/' + file);
+      const rawSource = await get('https://raw.githubusercontent.com/AIsouler/MyClash/' + upstreamSha + '/' + file);
       return [file, normalizeConfigSource(rawSource, file)];
     }),
   );
 
   for (const [file, content] of configEntries) {
     fs.writeFileSync(file, content);
-    console.log(file + ' synced at ' + meta.sha);
+    console.log(file + ' synced at ' + upstreamSha);
   }
 }
 
