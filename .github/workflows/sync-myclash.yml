@@ -61,7 +61,7 @@ jobs:
           (github.event_name == 'schedule' ||
            github.event_name == 'workflow_dispatch' ||
            github.event_name == 'push')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: myclash-scripts-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -86,7 +86,7 @@ jobs:
         with:
           persist-credentials: true
       - name: Download verified scripts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: myclash-scripts-${{ github.run_id }}-${{ github.run_attempt }}
           path: verified
