@@ -1,5 +1,5 @@
 # Claude 固定出口与每日上游同步
-- 原始上游：AIsouler/MyClash；每日 03:23 UTC 更新，两份脚本使用同一 MyClash 上游 SHA，同时获取最新 Anthropic 域名清单；不认识的域名条目格式会让构建失败而非静默跳过。
+- 原始上游：AIsouler/MyClash；每日 03:23 UTC 更新，两份脚本使用同一 MyClash 上游 SHA，同时获取最新 Anthropic 域名清单；不认识的域名条目格式会让构建失败而非静默跳过。两份 `Config/*.yaml` 模板同源同步（原样跟随上游，只统一换行，不含 Claude 补丁）。
 - 全量 Raw：https://raw.githubusercontent.com/WhiCCX0/MyClash-A-/main/Script/mihomoScript.js
 - 精简 Raw：https://raw.githubusercontent.com/WhiCCX0/MyClash-A-/main/Script/Script.js
 - `ab.chatgpt.com` 和 `oaistatsig.com` → 全局 `REJECT`（在 `tools/claude-route.cjs` 的 `BLOCK` 中维护，自动注入全量版/精简版；`DOMAIN-SUFFIX` 对应规则集 `+.域名`，匹配该域名及子域名，**不阻断整个 `chatgpt.com`**）。

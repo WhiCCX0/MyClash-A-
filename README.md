@@ -22,7 +22,7 @@
 | Bilibili 指定 PCDN/域名 | `DOMAIN-WILDCARD,*pcdn*.biliapi.net,REJECT`，以及 `mcdn.bilivideo.cn`、`mcdn.bilivideo.com`、`szbdyd.com`、`mountaintoys.cn` 的 `DOMAIN-SUFFIX` 拦截；不阻断整个 `biliapi.net` 或 `bilivideo.com` |
 | 抖音相关候选域名（按用户要求） | `DOMAIN-SUFFIX,xycdn.com,REJECT`（通用 PCDN 黑名单也收录，可能承载正常流量）；`DOMAIN,pull-hs-f5-hot.flive.douyincdn.com,REJECT`（仅精确主机，属于直播拉流地址，**可能导致部分直播无法加载**）；不阻断整个 `douyincdn.com`、`douyinvod.com` |
 | Claude 节点选择 | **只显示台湾节点及 `台湾`、`台湾-自动选择` 组**；默认 `REJECT`；没有台湾节点则保持拒绝连接，不回退到其他地区 |
-| 每日自动同步 | GitHub Actions 每天 **03:23 UTC（北京时间 11:23）** 检查上游，基于同一上游提交重建全量版与精简版 |
+| 每日自动同步 | GitHub Actions 每天 **03:23 UTC（北京时间 11:23）** 检查上游，基于同一上游提交重建全量版与精简版，并同步两份 `Config/*.yaml` 模板 |
 | 构建失败 | 不发布新脚本，保留上次成功版本 |
 | 其他 MyClash 功能 | 保留上游 JS 的主要实现和 Bettbox 开关；仅在生成的最终配置中叠加 Claude 规则 |
 
@@ -120,7 +120,7 @@ DOMAIN,webchannel-alkalimakersuite-pa.clients6.google.com,Gemini Web
 
 - 自动工作流：[Daily MyClash + Claude routes](./.github/workflows/sync-myclash.yml)，支持手动 `Run workflow`；GitHub 定时任务可能延迟。
 - 生成器：[`tools/sync-upstream.cjs`](./tools/sync-upstream.cjs)；Claude 补丁：[`tools/claude-route.cjs`](./tools/claude-route.cjs)；验证：[`tools/test-claude.cjs`](./tools/test-claude.cjs)。
-- **只自动更新两份 JS 覆写脚本**；下方上游 README 提及的 YAML 配置文件不包含此 Fork 的 Claude 补丁。
+- 自动更新范围：**两份 JS 覆写脚本 + 两份 `Config/*.yaml` 模板**（`Config/mihomoConfig.yaml`、`Config/mihomoConfigLite.yaml`）；YAML 模板原样跟随上游、只统一换行，不包含此 Fork 的 Claude/Gemini 补丁。
 - 更多说明见 [`Claude-README.md`](./Claude-README.md)。
 
 ---

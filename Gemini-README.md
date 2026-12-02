@@ -1,6 +1,6 @@
 # Gemini Web：共用上游地区组与 AI Studio 出口
 
-- 由 `tools/sync-upstream.cjs` 对上游 MyClash 依次应用原有 Claude 与 Gemini patch，重建两版 `Script/*.js`；不手动编辑生成文件。
+- 由 `tools/sync-upstream.cjs` 对上游 MyClash 依次应用原有 Claude 与 Gemini patch，重建两版 `Script/*.js`，并原样同步两份 `Config/*.yaml` 模板；不手动编辑生成文件。
 - `Gemini Web` 是唯一新增的 Gemini `select` 策略组，默认 `默认代理`；其后按顺序引用上游已有且有成员的 `美国`、`日本`、`新加坡`、`台湾`、`其他节点`。极简模式仅引用 `默认代理`。不再新增 `Gemini 美国` 等专属组，不加入 `香港`，不引用 `*-自动选择` 组、DIRECT、REJECT、直连；`GLOBAL` 仅新增 `Gemini Web`。
 - **手动选择：** `Gemini Web` 会在 `默认代理` 后优先列出存在且非空的 `手动选择`，其后才是原有地区组。`手动选择` 包含**所有节点（包括香港）**，Gemini / AI Studio 使用时不要选择香港节点；它是**共用组**，如果 `默认代理` 也选择了 `手动选择`，两者共用同一个节点选择。
 
