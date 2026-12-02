@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const { patch, parseAnthropicSource } = require('./claude-route.cjs');
 const { parseGeminiConfig, patchGemini } = require('./gemini-route.cjs');
 const files = ['Script/mihomoScript.js', 'Script/Script.js'];
+// 上游配置模板原样跟随：不注入 fork 头注释与路由，仅做换行归一与结构校验。
+const configFiles = ['Config/mihomoConfig.yaml', 'Config/mihomoConfigLite.yaml'];
 const RESERVED_NODE_NAMES = ['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE', 'GLOBAL', '直连'];
 
 function parseClaudeConfig(obj) {
@@ -109,7 +111,7 @@ function hardenUpstreamSource(source) {
   return out;
 }
 
-// Replace only the recognizable upstream banner; preserve unknown upstream headers.
+// 替换可识别的上游头注释；不认识的保留原样。
 function applyForkHeader(source, file, upstreamSha) {
   const versions = {
     'Script/Script.js': ['精简版', 'Script.js'],
@@ -145,6 +147,21 @@ function applyForkHeader(source, file, upstreamSha) {
   return source.slice(0, offset) + (offset ? '\n\n' : '') + forkBlock + '\n' + source.slice(offset);
 }
 
+// 配置模板同步：上游原文件即为交付内容，只统一换行并拒绝 HTML/残缺内容。
+function normalizeConfigSource(source, file) {
+  if (typeof source !== 'string' || source.trim() === '') {
+    throw Error('Invalid upstream config: ' + file);
+  }
+  const normalized = source.replace(/\r\n?/g, '\n');
+  if (/^\s*</.test(normalized)) throw Error('Upstream config is not YAML: ' + file);
+  for (const marker of ['proxy-groups:', 'rules:']) {
+    if (!new RegExp('^' + marker, 'm').test(normalized)) {
+      throw Error('Upstream config missing top-level ' + marker + ': ' + file);
+    }
+  }
+  return normalized;
+}
+
 async function main() {
   const cfg = parseClaudeConfig(JSON.parse(fs.readFileSync('claude-route.json', 'utf8')));
   const geminiCfg = parseGeminiConfig(JSON.parse(fs.readFileSync('gemini-route.json', 'utf8')));
@@ -174,9 +191,29 @@ async function main() {
     fs.writeFileSync(file, content);
     console.log(file + ' built at ' + meta.sha);
   }
+
+  // 配置模板单独取用，与脚本共用同一上游 SHA。
+  const configEntries = await Promise.all(
+    configFiles.map(async (file) => {
+      const rawSource = await get('https://raw.githubusercontent.com/AIsouler/MyClash/' + meta.sha + '/' + file);
+      return [file, normalizeConfigSource(rawSource, file)];
+    }),
+  );
+
+  for (const [file, content] of configEntries) {
+    fs.writeFileSync(file, content);
+    console.log(file + ' synced at ' + meta.sha);
+  }
 }
 
-module.exports = { applyForkHeader, parseClaudeConfig, hardenUpstreamSource, get };
+module.exports = {
+  applyForkHeader,
+  configFiles,
+  hardenUpstreamSource,
+  normalizeConfigSource,
+  parseClaudeConfig,
+  get,
+};
 if (require.main === module) {
   main().catch((e) => {
     console.error(e);

@@ -3,7 +3,14 @@ const fs = require('node:fs'),
   vm = require('node:vm'),
   assert = require('node:assert/strict');
 const { patch, parseAnthropicSource, BLOCK } = require('./claude-route.cjs');
-const { applyForkHeader, parseClaudeConfig, hardenUpstreamSource, get } = require('./sync-upstream.cjs');
+const {
+  applyForkHeader,
+  configFiles,
+  normalizeConfigSource,
+  parseClaudeConfig,
+  hardenUpstreamSource,
+  get,
+} = require('./sync-upstream.cjs');
 
 function matchesDomainRule(rule, host) {
   const parts = rule.split(',');
@@ -420,6 +427,28 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     );
   }
   console.log('PASS ' + file);
+}
+
+// 配置模板同步：上游原文即交付内容，只统一换行并拒绝 HTML/残缺内容
+{
+  const crlf = ['proxy-groups:', '  - name: 默认代理', 'rules:', "  - 'MATCH,默认代理'"].join('\r\n');
+  assert.equal(
+    normalizeConfigSource(crlf, 'Config/mihomoConfig.yaml'),
+    crlf.replace(/\r\n/g, '\n'),
+    '换行应归一为 LF，内容不得改动',
+  );
+  assert.deepEqual(
+    Array.from(configFiles),
+    ['Config/mihomoConfig.yaml', 'Config/mihomoConfigLite.yaml'],
+    '配置同步名单应覆盖两份模板',
+  );
+  assert.throws(() => normalizeConfigSource('', 'Config/x.yaml'), /Invalid upstream config/);
+  assert.throws(() => normalizeConfigSource(undefined, 'Config/x.yaml'), /Invalid upstream config/);
+  assert.throws(() => normalizeConfigSource('  \n ', 'Config/x.yaml'), /Invalid upstream config/);
+  assert.throws(() => normalizeConfigSource('<!DOCTYPE html><html></html>', 'Config/x.yaml'), /not YAML/);
+  assert.throws(() => normalizeConfigSource('rules:\n  - MATCH,DIRECT\n', 'Config/x.yaml'), /proxy-groups:/);
+  assert.throws(() => normalizeConfigSource('proxy-groups:\n  - name: a\n', 'Config/x.yaml'), /rules:/);
+  console.log('PASS sync-upstream config templates');
 }
 
 // Async unit tests for sync-upstream get() HTTP 4xx fail-fast & non-HTTPS rejection

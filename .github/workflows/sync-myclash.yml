@@ -8,6 +8,7 @@ on:
     paths:
       - 'tools/**'
       - 'Test/**'
+      - 'Config/**'
       - 'gemini-route.json'
       - 'claude-route.json'
       - '.github/workflows/sync-myclash.yml'
@@ -15,6 +16,7 @@ on:
     paths:
       - 'tools/**'
       - 'Test/**'
+      - 'Config/**'
       - 'gemini-route.json'
       - 'claude-route.json'
       - '.github/workflows/sync-myclash.yml'
@@ -44,9 +46,9 @@ jobs:
         run: node tools/sync-upstream.cjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - name: Format generated scripts
+      - name: Format generated scripts and config templates
         run: |
-          npx --yes prettier@3.9.10 --write Script/mihomoScript.js Script/Script.js
+          npx --yes prettier@3.9.10 --write Script/mihomoScript.js Script/Script.js Config/mihomoConfig.yaml Config/mihomoConfigLite.yaml
       - name: Check generated scripts, routing tests, and full test suite
         run: |
           node --check Script/mihomoScript.js
@@ -55,7 +57,7 @@ jobs:
           node tools/test-gemini.cjs
           node Test/run-tests.js
           git diff --check
-      - name: Upload verified scripts
+      - name: Upload verified generated files
         if: >-
           github.ref == 'refs/heads/main' &&
           (github.event_name == 'schedule' ||
@@ -67,6 +69,8 @@ jobs:
           path: |
             Script/mihomoScript.js
             Script/Script.js
+            Config/mihomoConfig.yaml
+            Config/mihomoConfigLite.yaml
           if-no-files-found: error
           retention-days: 1
 
@@ -85,7 +89,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: true
-      - name: Download verified scripts
+      - name: Download verified generated files
         uses: actions/download-artifact@v8
         with:
           name: myclash-scripts-${{ github.run_id }}-${{ github.run_attempt }}
@@ -93,11 +97,13 @@ jobs:
       - name: Validate artifact contents and publish with retry
         run: |
           set -euo pipefail
+          files='Config/mihomoConfig.yaml Config/mihomoConfigLite.yaml Script/Script.js Script/mihomoScript.js'
+          expected="$(for f in $files; do printf './%s\n' "$f"; done | LC_ALL=C sort)"
           actual="$(cd verified && find . -type f | LC_ALL=C sort)"
-          expected="$(printf '%s\n' './Script.js' './mihomoScript.js')"
           test "$actual" = "$expected"
-          test ! -L verified/Script.js
-          test ! -L verified/mihomoScript.js
+          for f in $files; do
+            test ! -L "verified/$f"
+          done
 
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -105,21 +111,22 @@ jobs:
             echo "Publish attempt ${attempt}/3"
             git fetch origin main
             git reset --hard origin/main
-            cp verified/Script.js Script/Script.js
-            cp verified/mihomoScript.js Script/mihomoScript.js
-            test -f Script/Script.js && test -f Script/mihomoScript.js
+            for f in $files; do
+              cp "verified/$f" "$f"
+              test -f "$f"
+            done
             test ! -e Script.js && test ! -e mihomoScript.js
             git diff --check
-            git add -- Script/Script.js Script/mihomoScript.js
+            git add -- $files
             if git diff --cached --quiet; then
               rm -rf verified
-              echo 'No generated script changes'
+              echo 'No generated changes'
               exit 0
             fi
             git commit -m "chore: sync MyClash upstream with Claude and Gemini routes"
             if git push origin HEAD:main; then
               rm -rf verified
-              echo "Published scripts on attempt ${attempt}/3"
+              echo "Published generated files on attempt ${attempt}/3"
               exit 0
             fi
             if [ "$attempt" -lt 3 ]; then
@@ -128,5 +135,5 @@ jobs:
             fi
           done
           rm -rf verified
-          echo 'Failed to publish verified scripts after 3 attempts' >&2
+          echo 'Failed to publish verified generated files after 3 attempts' >&2
           exit 1
