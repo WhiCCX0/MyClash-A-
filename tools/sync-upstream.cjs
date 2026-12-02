@@ -83,7 +83,29 @@ function hardenUpstreamSource(source) {
     out = out.replace(oldIsIp, () => newIsIp);
   }
 
-  // 3. Guard simplifyDomainPolicy against collapsing 2-level public suffixes (.co.uk, .com.cn) or trailing dots.
+  // 3. DNS 解析健壮性：去掉 nameserver-policy 的 '*' 系统解析兵底。
+  //    TUN + dns-hijack 下 system 会回到 mihomo 自己的 DNS 监听，未命中 cn/private/douyin 的域名
+  //    会拿不到 IP（"dns resolve failed: couldn't find ip"）。去掉后按 nameserver（加密 DNS、走默认代理）
+  //    解析，与仓库内 Config 模板的长期行为一致。
+  const oldCatchAll = "      '*': 'system',\n      'rule-set:private': 'system',";
+  const newCatchAll = "      'rule-set:private': 'system',";
+  if (out.includes(oldCatchAll)) {
+    out = out.replace(oldCatchAll, () => newCatchAll);
+  } else if (!out.includes(newCatchAll)) {
+    throw Error('Upstream DNS catch-all policy marker not found');
+  }
+
+  // 4. 国内 DNS 增加 DoH 并行候选：明文 53 被网络拦时仍能解析（仍为国内解析器，不影响分流结果）。
+  const oldChinaDns = "const chinaDNS = ['223.5.5.5#DIRECT', '119.29.29.29#DIRECT'];";
+  const newChinaDns =
+    "const chinaDNS = ['223.5.5.5#DIRECT', '119.29.29.29#DIRECT', 'https://doh.pub/dns-query#DIRECT', 'https://dns.alidns.com/dns-query#DIRECT'];";
+  if (out.includes(oldChinaDns)) {
+    out = out.replace(oldChinaDns, () => newChinaDns);
+  } else if (!out.includes('https://dns.alidns.com/dns-query#DIRECT')) {
+    throw Error('chinaDNS marker not found');
+  }
+
+  // 5. Guard simplifyDomainPolicy against collapsing 2-level public suffixes (.co.uk, .com.cn) or trailing dots.
   const oldSimplify = [
     "    const parts = domain.split('.');",
     '',
@@ -161,6 +183,14 @@ function normalizeConfigSource(source, file) {
     if (!new RegExp('^' + marker, 'm').test(normalized)) {
       throw Error('Upstream config missing top-level ' + marker + ': ' + file);
     }
+  }
+  // 国内 DNS 增加 DoH 并行候选（与脚本同源加固）：明文 53 被网络拦时仍能解析。
+  const oldChinaDns = "&chinaDNS ['223.5.5.5#DIRECT', '119.29.29.29#DIRECT']";
+  const newChinaDns =
+    "&chinaDNS ['223.5.5.5#DIRECT', '119.29.29.29#DIRECT', 'https://doh.pub/dns-query#DIRECT', 'https://dns.alidns.com/dns-query#DIRECT']";
+  if (normalized.includes(oldChinaDns)) return normalized.replace(oldChinaDns, () => newChinaDns);
+  if (!normalized.includes('https://dns.alidns.com/dns-query#DIRECT')) {
+    throw Error('Upstream config chinaDNS marker not found: ' + file);
   }
   return normalized;
 }
