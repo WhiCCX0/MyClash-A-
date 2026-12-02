@@ -133,6 +133,29 @@ function hardenUpstreamSource(source) {
     out = out.replace(oldSimplify, () => newSimplify);
   }
 
+  // 6. 直连解析兜底：把订阅自身的 nameserver 追加进 direct-nameserver。
+  //    直连拨号前的解析只走 direct-nameserver；若本网络拦掉明文 53，会直接失败
+  //    （日志 "dns resolve failed: couldn't find ip"）。订阅里的 DNS 在该用户环境里本来就可用
+  //    （可能经代理），作为并列候选不影响已有可用解析器。
+  const oldDirectDns = "    'direct-nameserver': chinaDNS,";
+  const newDirectDns = [
+    "    'direct-nameserver': [",
+    '      ...new Set([',
+    '        ...chinaDNS,',
+    "        ...(Array.isArray(originalDnsConfig['nameserver'])",
+    "          ? originalDnsConfig['nameserver']",
+    "          : originalDnsConfig['nameserver']",
+    "            ? [originalDnsConfig['nameserver']]",
+    '            : []),',
+    "      ].filter((dns) => String(dns ?? '').trim() !== '')),",
+    '    ],',
+  ].join('\n');
+  if (out.includes(oldDirectDns)) {
+    out = out.replace(oldDirectDns, () => newDirectDns);
+  } else if (!out.includes("'direct-nameserver': [")) {
+    throw Error('Upstream direct-nameserver marker not found');
+  }
+
   return out;
 }
 

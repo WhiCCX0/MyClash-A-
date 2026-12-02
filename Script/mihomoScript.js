@@ -1974,7 +1974,18 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
       'rule-set:douyin': ['180.184.1.1#DIRECT', '180.184.2.2#DIRECT'],
       'rule-set:cn': chinaDNS,
     },
-    'direct-nameserver': chinaDNS,
+    'direct-nameserver': [
+      ...new Set(
+        [
+          ...chinaDNS,
+          ...(Array.isArray(originalDnsConfig['nameserver'])
+            ? originalDnsConfig['nameserver']
+            : originalDnsConfig['nameserver']
+              ? [originalDnsConfig['nameserver']]
+              : []),
+        ].filter((dns) => String(dns ?? '').trim() !== ''),
+      ),
+    ],
     'direct-nameserver-follow-policy': true,
   };
 

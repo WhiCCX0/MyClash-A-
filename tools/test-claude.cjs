@@ -393,6 +393,18 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     assert.ok(cfg.dns['direct-nameserver'].includes(dns), file + ': direct-nameserver 缺 ' + dns);
     assert.ok(cfg.dns['nameserver-policy']['rule-set:cn'].includes(dns), file + ': cn 策略缺 ' + dns);
   }
+  // 直连解析兜底：订阅自身的 nameserver 要进入 direct-nameserver，空值不得混入
+  const withOwnDns = main({
+    proxies: [
+      { name: '🇭🇰 香港 01', type: 'ss', server: 'hk1.example.net', port: 443, cipher: 'aes-128-gcm', password: 'x' },
+    ],
+    dns: { nameserver: ['https://dns.airport.example/dns-query#默认代理', '223.5.5.5', ''] },
+  });
+  assert.ok(
+    withOwnDns.dns['direct-nameserver'].includes('https://dns.airport.example/dns-query#默认代理'),
+    file + ': direct-nameserver 未包含订阅 DNS',
+  );
+  assert.ok(!withOwnDns.dns['direct-nameserver'].includes(''), file + ': direct-nameserver 不得含空值');
   if (pinned) {
     assert.ok(g.proxies.length <= 2);
     assert.equal(g.proxies[0], g.proxies.length === 2 ? pinned : 'REJECT');
