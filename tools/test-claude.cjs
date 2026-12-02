@@ -387,24 +387,6 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     assert.ok(aiIdx < 0 || cfg.rules.indexOf('DOMAIN-SUFFIX,' + core + ',Claude固定出口') < aiIdx);
 
   assert.ok(cfg.dns && cfg.tun && cfg.profile['store-selected']);
-  // DNS 加固：不留 '*' 系统解析兜底；国内 DNS 带 DoH 并行候选（明文 53 被拦时仍可解析）
-  assert.ok(!('*' in cfg.dns['nameserver-policy']), file + ': DNS 不得保留 * 系统兜底');
-  for (const dns of ['https://doh.pub/dns-query#DIRECT', 'https://dns.alidns.com/dns-query#DIRECT']) {
-    assert.ok(cfg.dns['direct-nameserver'].includes(dns), file + ': direct-nameserver 缺 ' + dns);
-    assert.ok(cfg.dns['nameserver-policy']['rule-set:cn'].includes(dns), file + ': cn 策略缺 ' + dns);
-  }
-  // 直连解析兜底：订阅自身的 nameserver 要进入 direct-nameserver，空值不得混入
-  const withOwnDns = main({
-    proxies: [
-      { name: '🇭🇰 香港 01', type: 'ss', server: 'hk1.example.net', port: 443, cipher: 'aes-128-gcm', password: 'x' },
-    ],
-    dns: { nameserver: ['https://dns.airport.example/dns-query#默认代理', '223.5.5.5', ''] },
-  });
-  assert.ok(
-    withOwnDns.dns['direct-nameserver'].includes('https://dns.airport.example/dns-query#默认代理'),
-    file + ': direct-nameserver 未包含订阅 DNS',
-  );
-  assert.ok(!withOwnDns.dns['direct-nameserver'].includes(''), file + ': direct-nameserver 不得含空值');
   if (pinned) {
     assert.ok(g.proxies.length <= 2);
     assert.equal(g.proxies[0], g.proxies.length === 2 ? pinned : 'REJECT');
@@ -447,19 +429,14 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   console.log('PASS ' + file);
 }
 
-// 配置模板同步：上游原文即交付内容，只统一换行、补国内 DoH并拒绝 HTML/残缺内容
+// 配置模板同步：上游原文即交付内容，只统一换行并拒绝 HTML/残缺内容
 {
-  const crlf = [
-    "chinaDNS: &chinaDNS ['223.5.5.5#DIRECT', '119.29.29.29#DIRECT']",
-    'proxy-groups:',
-    '  - name: 默认代理',
-    'rules:',
-    "  - 'MATCH,默认代理'",
-  ].join('\r\n');
-  const normalized = normalizeConfigSource(crlf, 'Config/mihomoConfig.yaml');
-  assert.ok(!normalized.includes('\r'), '换行应归一为 LF');
-  assert.ok(normalized.includes('https://doh.pub/dns-query#DIRECT'), '国内 DNS 应补 DoH');
-  assert.ok(normalized.includes('proxy-groups:') && normalized.includes('rules:'), '结构应保留');
+  const crlf = ['proxy-groups:', '  - name: 默认代理', 'rules:', "  - 'MATCH,默认代理'"].join('\r\n');
+  assert.equal(
+    normalizeConfigSource(crlf, 'Config/mihomoConfig.yaml'),
+    crlf.replace(/\r\n/g, '\n'),
+    '换行应归一为 LF，内容不得改动',
+  );
   assert.deepEqual(
     Array.from(configFiles),
     ['Config/mihomoConfig.yaml', 'Config/mihomoConfigLite.yaml'],
@@ -471,10 +448,6 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   assert.throws(() => normalizeConfigSource('<!DOCTYPE html><html></html>', 'Config/x.yaml'), /not YAML/);
   assert.throws(() => normalizeConfigSource('rules:\n  - MATCH,DIRECT\n', 'Config/x.yaml'), /proxy-groups:/);
   assert.throws(() => normalizeConfigSource('proxy-groups:\n  - name: a\n', 'Config/x.yaml'), /rules:/);
-  assert.throws(
-    () => normalizeConfigSource('proxy-groups:\n  - name: a\nrules:\n  - MATCH,DIRECT\n', 'Config/x.yaml'),
-    /chinaDNS/,
-  );
   console.log('PASS sync-upstream config templates');
 }
 

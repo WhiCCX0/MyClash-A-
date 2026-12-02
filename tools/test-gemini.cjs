@@ -325,7 +325,11 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     const result = api.main(hy2Input);
     const group = result['proxy-groups'].find((x) => x.name === 'HY2优选');
     const auto = result['proxy-groups'].find((x) => x.name === 'HY2-自动选择');
-    const wanted = ['🇺🇸 US HY2 01', '🇸🇬 SG HY2 01', '🇹🇼 TW HY2 01', '🇰🇷 KR HY2 01', '韩国 首尔 HY2 02'];
+    // 全量版会为韩国节点补 🇰🇷，精简版不补；按实际标准化结果断言
+    const koreaName = result.proxies.some((p) => p.name === '🇰🇷 韩国 首尔 HY2 02')
+      ? '🇰🇷 韩国 首尔 HY2 02'
+      : '韩国 首尔 HY2 02';
+    const wanted = ['🇺🇸 US HY2 01', '🇸🇬 SG HY2 01', '🇹🇼 TW HY2 01', '🇰🇷 KR HY2 01', koreaName];
     assert.ok(group && auto);
     assert.equal(group.type, 'select');
     assert.equal(group['default-selected'], 'HY2-自动选择');

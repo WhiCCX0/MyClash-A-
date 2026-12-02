@@ -57,7 +57,15 @@ npm ci --prefix Test
 - 节点过滤（DIRECT/REJECT/rematch/信息节点）、标准化补国旗、dialer-proxy 修复
 - 节点名含零宽字符（`invisibleCharsSubscription`）：地区识别、信息节点过滤、倍率判断均不受影响；且节点名**不被改写**（不可见字符原样保留，只额外补国旗），dialer-proxy 引用照常同步
 - GLOBAL 策略组聚合所有策略组
-- DNS 与 hosts（`default-nameserver` 与 `proxy-server-nameserver` 分别使用固定公共 DNS；私有 DNS 在无节点专属 policy 时合并写入节点域名 policy、有专属 policy 时优先保留、公共 DNS 过滤；节点域名 policy/fake-ip-filter 保留（节点域名仅取映射后的 server 且排除 IP 类型）、包含 `doh.pub` 在内的默认 hosts 映射，以及 hosts 映射改写 server；仅当 `proxy-server-nameserver` 有且仅有一个条目且包含 `listen` 值，或条目含 `127.0.0.1` 且 `listen` 含 `0.0.0.0` 时才触发改写，未命中时跳过改写）
+- DNS 与 hosts（`default-nameserver` 与 `proxy-server-nameserver` 分别使用固定公共 DNS；私有 DNS 取自 `nameserver` 与 `proxy-server-nameserver` 的并集，剔除公共 DNS 与指向本地监听的地址后剥离 `#` 后缀；节点域名策略合并 `nameserver-policy` 与 `proxy-server-nameserver-policy`（同名键后者覆盖）；公共 DNS 过滤按 host 判定：IP 归一化后精确比对、域名只匹配 host 关键字，路径/查询串中的关键字不参与；指向本地监听的 DNS（判定规则见下）一并过滤）
+  - hosts 改写条件（满足任意一个即可）：
+    - `proxy-server-nameserver` **不存在**（缺失、空数组、空串、空白串、只含空值统一按「不存在」处理）→ **无条件**按 hosts 改写
+    - `proxy-server-nameserver` **仅有一个条目**且该条目指向本地监听 → 全量改写。本地监听判定：`listen` 必须写成 `host:port`（未写端口一律不判定）；DNS 端口需与 `listen` 一致（DNS 未写端口按 53，不按协议区分）；host 相同，或 DNS 为回环地址且 `listen` 为通配（`0.0.0.0` / `::`）或回环地址
+    - **节点域名**的 `nameserver-policy` / `proxy-server-nameserver-policy` 条目**仅有 1 条 DNS** 且指向本地监听 → 全量改写
+    - 其余情况不改写；私有 DNS 始终取自 `nameserver` ∪ `proxy-server-nameserver`（指向本地监听的地址会被剔除）
+  - 补齐策略：逐域补齐——仅对**未被已有策略覆盖**的节点域名写入私有 DNS（精确、`+.`、`.`、`*` 形式的策略都算已覆盖）；补齐后若策略条目数正好等于节点域名数（键全是节点域名），再按后缀压缩（同后缀 ≥2 条且 DNS 相同 → `+.` 规则），否则原样输出
+  - 节点域名 policy/fake-ip-filter 一律按改写后的 server 匹配：改写为 IP 的域名不保留；policy 条目中只要含有指向本地监听的 DNS，整条丢弃（其域名随后按补齐规则处理）
+  - 本仓库额外守护：`default-nameserver`、`proxy-server-nameserver` 与 `fake-ip-filter` 头部固定条目顺序（防止上游重构时静默改变）
 - 配置选项开关（过滤高倍率 / 自动选择组 / 隐藏手动组 / 分流组添加所有节点 / 代理 QUIC 阻断 / 关闭分流组）
 - 自定义节点：未配置时不生成自定义节点组；配置后生成“自建节点”组、重名加“自建-”前缀、不参与 hosts 改写与 DNS 域名处理、默认代理/GLOBAL/手动选择包含自定义节点
 - 异常场景（空节点、仅 DIRECT/REJECT/rematch 类型、全部可过滤节点 → 抛错）

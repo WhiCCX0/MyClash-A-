@@ -70,13 +70,7 @@ profile:
   store-fake-ip: true
 
 # 国内外 DNS 定义
-chinaDNS:
-  &chinaDNS [
-    '223.5.5.5#DIRECT',
-    '119.29.29.29#DIRECT',
-    'https://doh.pub/dns-query#DIRECT',
-    'https://dns.alidns.com/dns-query#DIRECT',
-  ]
+chinaDNS: &chinaDNS ['223.5.5.5#DIRECT', '119.29.29.29#DIRECT']
 foreignDNS: &foreignDNS ['1.1.1.1#默认代理', 'https://dns.google/dns-query#默认代理']
 defaultDNS: &defaultDNS ['114.114.114.114#DIRECT', 'tls://223.5.5.5#DIRECT', 'https://1.12.12.12/dns-query#DIRECT']
 proxyServerDNS: &proxyServerDNS ['114.114.114.114#DIRECT', 'tls://223.5.5.5#DIRECT', 'https://doh.pub/dns-query#DIRECT']
@@ -284,6 +278,11 @@ rule-providers:
     url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geoip/twitter.mrs'
     path: './ruleset/twitter_ip.mrs'
     path-in-bundle: 'geo/geoip/twitter.mrs'
+  reddit:
+    <<: *rule_providers_domain
+    url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/reddit.mrs'
+    path: './ruleset/reddit.mrs'
+    path-in-bundle: 'geo/geosite/reddit.mrs'
   meta:
     <<: *rule_providers_domain
     url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/meta.mrs'
@@ -569,6 +568,10 @@ proxy-groups:
     <<: [*group_common_select, *proxies_default]
     icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/Twitter.svg'
 
+  - name: 'Reddit'
+    <<: [*group_common_select, *proxies_default]
+    icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/Reddit.svg'
+
   - name: 'Meta'
     <<: [*group_common_select, *proxies_default]
     icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/Meta.svg'
@@ -740,6 +743,7 @@ rules:
   - RULE-SET,steam,Steam
   - RULE-SET,tiktok,TikTok
   - RULE-SET,twitter,Twitter
+  - RULE-SET,reddit,Reddit
   - RULE-SET,meta,Meta
   - RULE-SET,line,Line
   - RULE-SET,netflix,Netflix
