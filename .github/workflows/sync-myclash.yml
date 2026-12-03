@@ -46,9 +46,9 @@ jobs:
         run: node tools/sync-upstream.cjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - name: Format generated scripts and config templates
+      - name: Format generated scripts, config templates, and test suite
         run: |
-          npx --yes prettier@3.9.10 --write Script/mihomoScript.js Script/Script.js Config/mihomoConfig.yaml Config/mihomoConfigLite.yaml
+          npx --yes prettier@3.9.10 --write Script/mihomoScript.js Script/Script.js Config/mihomoConfig.yaml Config/mihomoConfigLite.yaml Test/run-tests.js Test/lib/fixtures.js Test/lib/harness.js Test/lib/loader.js Test/lib/options.js Test/lib/quickjs-check.js Test/lib/scripts.js Test/suites/integration.js Test/suites/unit.js Test/README.md
       - name: Check generated scripts, routing tests, and full test suite
         run: |
           node --check Script/mihomoScript.js
@@ -71,6 +71,16 @@ jobs:
             Script/Script.js
             Config/mihomoConfig.yaml
             Config/mihomoConfigLite.yaml
+            Test/run-tests.js
+            Test/lib/fixtures.js
+            Test/lib/harness.js
+            Test/lib/loader.js
+            Test/lib/options.js
+            Test/lib/quickjs-check.js
+            Test/lib/scripts.js
+            Test/suites/integration.js
+            Test/suites/unit.js
+            Test/README.md
           if-no-files-found: error
           retention-days: 1
 
@@ -97,7 +107,7 @@ jobs:
       - name: Validate artifact contents and publish with retry
         run: |
           set -euo pipefail
-          files='Config/mihomoConfig.yaml Config/mihomoConfigLite.yaml Script/Script.js Script/mihomoScript.js'
+          files='Config/mihomoConfig.yaml Config/mihomoConfigLite.yaml Script/Script.js Script/mihomoScript.js Test/run-tests.js Test/lib/fixtures.js Test/lib/harness.js Test/lib/loader.js Test/lib/options.js Test/lib/quickjs-check.js Test/lib/scripts.js Test/suites/integration.js Test/suites/unit.js Test/README.md'
           expected="$(for f in $files; do printf './%s\n' "$f"; done | LC_ALL=C sort)"
           actual="$(cd verified && find . -type f | LC_ALL=C sort)"
           test "$actual" = "$expected"

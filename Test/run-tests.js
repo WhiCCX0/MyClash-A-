@@ -7,6 +7,7 @@ const { runUnitTests } = require('./suites/unit');
 const { runIntegrationTests } = require('./suites/integration');
 const { runES2020Checks } = require('./lib/es2020-check');
 const { runQuickJSChecks } = require('./lib/quickjs-check');
+const { runForkChecks } = require('./fork/assertions');
 const { SCRIPTS } = require('./lib/scripts');
 
 // 运行范围筛选：--node / --es2020 / --quickjs；不传参数则全部运行
@@ -52,6 +53,7 @@ async function main() {
 
       runUnitTests(h, api);
       runIntegrationTests(h, api, fx, loadScript, script.file);
+      runForkChecks(h, api);
       printDemo(api, script.label, script.meta);
 
       const s = h.summary();

@@ -521,35 +521,6 @@ function runIntegrationTests(h, api, fx, loadScript, scriptFile) {
     h.assertDeep(out.hosts['services.googleapis.cn'], 'services.googleapis.com');
   });
 
-  // 本仓库额外守护：固定 DNS 列表、fake-ip-filter 头部顺序、拉斯维加斯地区识别
-  h.section('本仓库守护项');
-  h.test('固定 default-nameserver / proxy-server-nameserver 与 fake-ip-filter 头部顺序', () => {
-    const out = api.main(fx.typicalSubscription());
-    h.assertDeep(out.dns['default-nameserver'], api.defaultDNS);
-    h.assertDeep(out.dns['proxy-server-nameserver'], api.proxyServerDNS);
-    const f = out.dns['fake-ip-filter'];
-    h.assertEqual(f[0], 'rule-set:private');
-    h.assertEqual(f[1], 'rule-set:fakeip_filter');
-  });
-  h.test('拉斯维加斯节点归入美国组（精简版与全量版一致）', () => {
-    const cfg = fx.typicalSubscription();
-    cfg.proxies.push({
-      name: '🇺🇸 拉斯维加斯 02',
-      type: 'ss',
-      server: 'vegas.example.net',
-      port: 443,
-      cipher: 'aes-128-gcm',
-      password: 'x',
-    });
-    const out = api.main(cfg);
-    const usGroup = out['proxy-groups'].find((g) => g.name === '美国');
-    h.assert(usGroup, '应生成美国组');
-    h.assert(
-      usGroup.proxies.some((name) => name.includes('拉斯维加斯')),
-      '拉斯维加斯节点应进入美国组而不是其他节点',
-    );
-  });
-
   // ---------------- 配置选项切换 ----------------
   h.section('集成测试 · 配置选项切换');
   h.test('default-selected 只指向组内成员：无对应地区组时不下发', () => {

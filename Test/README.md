@@ -93,9 +93,14 @@ Test/
 
 ## 本仓库相对上游的差异
 
-- 测试套件以上游 `Test/` 为基线，跟随上游同步；仅保留以下差异：
-  - `lib/es2020-check.js`：额外做 ES2020 语法与内置 API 静态扫描（mihomo 的 QuickJS 为 ES2020 级别，上游已移除该检查），用 `node run-tests.js --es2020` 单独跑。
-  - `suites/integration.js`：极简模式策略组断言剔除本仓库注入的 `Claude固定出口` / `Gemini Web` 两个组。
-  - 本仓库守护项：固定 `default-nameserver` / `proxy-server-nameserver` 与 `fake-ip-filter` 头部顺序、`拉斯维加斯` 归入美国组（两种脚本）。
-  - `suites/unit.js`：`isIpAddress` 严格校验（拒绝越界 IPv4、接受方括号 IPv6）。
-  - `lib/loader.js`：额外导出 `isIpAddress` / `defaultDNS` / `proxyServerDNS` 供上述断言使用。
+- 本目录的通用文件由 `tools/sync-upstream.cjs` 按上游同一 SHA 自动同步，请勿手工编辑；
+  手工改动会在下次构建被覆盖。
+- 本仓库自有（不同步）：
+  - `lib/es2020-check.js`：ES2020 语法与内置 API 静态扫描（mihomo 的 QuickJS 为 ES2020 级别）。
+  - `fork/assertions.js`：本仓库守护断言（固定 DNS 列表与 fake-ip-filter 头部顺序、拉斯维加斯归属、
+    `isIpAddress` 严格校验）。
+  - `package.json` / `package-lock.json`：含 `espree` 依赖与 `--es2020` 脚本。
+- 同步时叠加的差异（由同步工具用 marker 守卫）：
+  - `run-tests.js`：接入 ES2020 检查与本仓库守护断言。
+  - `lib/loader.js`：额外导出 `isIpAddress` / `defaultDNS` / `proxyServerDNS`。
+  - `suites/integration.js`：极简模式策略组断言剔除本仓库注入的 `Claude固定出口` / `Gemini Web`。

@@ -240,19 +240,6 @@ function runUnitTests(h, api) {
       { 'example.com': 'https://dns.example/dns-query' },
     ),
   );
-  h.section('单元测试 · isIpAddress（本仓库加固：严格 0-255 与方括号 IPv6）');
-  h.test('合法 IPv4/IPv6 判定为 IP', () => {
-    h.assert(api.isIpAddress('10.0.0.1'));
-    h.assert(api.isIpAddress('255.255.255.255'));
-    h.assert(api.isIpAddress('[2001:db8::1]'));
-    h.assert(api.isIpAddress('::1'));
-  });
-  h.test('越界或畸形 IPv4 不判定为 IP', () => {
-    h.assert(!api.isIpAddress('999.999.999.999'));
-    h.assert(!api.isIpAddress('10.0.0.256'));
-    h.assert(!api.isIpAddress('10.0.0'));
-    h.assert(!api.isIpAddress('hk1.example.com'));
-  });
 }
 
 module.exports = { runUnitTests };

@@ -9,6 +9,8 @@ const {
   normalizeConfigSource,
   parseClaudeConfig,
   hardenUpstreamSource,
+  applyTestDeltas,
+  testFiles,
   get,
 } = require('./sync-upstream.cjs');
 
@@ -449,6 +451,40 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   assert.throws(() => normalizeConfigSource('rules:\n  - MATCH,DIRECT\n', 'Config/x.yaml'), /proxy-groups:/);
   assert.throws(() => normalizeConfigSource('proxy-groups:\n  - name: a\n', 'Config/x.yaml'), /rules:/);
   console.log('PASS sync-upstream config templates');
+}
+
+// 测试套件同步：换行归一 + 带守卫的差异叠加 + 幂等 + 锚点消失时抛错
+{
+  assert.deepEqual(
+    Array.from(testFiles).sort(),
+    [
+      'Test/README.md',
+      'Test/lib/fixtures.js',
+      'Test/lib/harness.js',
+      'Test/lib/loader.js',
+      'Test/lib/options.js',
+      'Test/lib/quickjs-check.js',
+      'Test/lib/scripts.js',
+      'Test/run-tests.js',
+      'Test/suites/integration.js',
+      'Test/suites/unit.js',
+    ].sort(),
+    '测试同步名单应与预期一致',
+  );
+  const loaderSrc = 'module.exports = {\n  ruleOptionsEnable,\n  Compatible_With_Bettbox\n};';
+  const patchedLoader = applyTestDeltas('Test/lib/loader.js', loaderSrc.replace(/\n/g, '\r\n'));
+  assert.ok(patchedLoader.includes('isIpAddress'), 'loader 应补 isIpAddress 导出');
+  assert.ok(patchedLoader.includes('defaultDNS') && patchedLoader.includes('proxyServerDNS'));
+  assert.ok(!patchedLoader.includes('\r'), '换行应归一为 LF');
+  assert.equal(applyTestDeltas('Test/lib/loader.js', patchedLoader), patchedLoader, '重复应用应幂等');
+  assert.throws(() => applyTestDeltas('Test/lib/loader.js', 'module.exports = {};'), /anchor missing/);
+  assert.throws(() => applyTestDeltas('Test/run-tests.js', "'use strict';"), /anchor missing/);
+  assert.throws(() => applyTestDeltas('Test/suites/integration.js', 'x'), /anchor missing/);
+  assert.throws(() => applyTestDeltas('Test/lib/harness.js', '   '), /Invalid upstream test file/);
+  const readme = applyTestDeltas('Test/README.md', '# T\n');
+  assert.ok(readme.includes('## 本仓库相对上游的差异'), 'README 应追加差异说明');
+  assert.equal(applyTestDeltas('Test/README.md', readme), readme, 'README 追加应幂等');
+  console.log('PASS sync-upstream test suite deltas');
 }
 
 // Async unit tests for sync-upstream get() HTTP 4xx fail-fast & non-HTTPS rejection
