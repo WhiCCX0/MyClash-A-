@@ -185,7 +185,8 @@ function hostsMappedSubscription() {
 /**
  * 节点域名由本地 listen 监听解析的场景：proxy-server-nameserver 非空（公共 DNS），
  * 但 proxy-server-nameserver-policy 中的节点域名条目均指向本地 listen。
- * 期望：仍触发 hosts 改写；指向本地 listen 的 policy 条目在提取时被丢弃。
+ * 期望：命中改写条件 3（policy 条目仅 1 条 DNS 且指向本地监听）→ 触发全量改写；
+ * 指向本地 listen 的 policy 条目整条丢弃，无私有 DNS 可补时 policy 整体不输出。
  */
 function localListenPolicySubscription() {
   return {
@@ -221,7 +222,8 @@ function localListenPolicySubscription() {
 /**
  * 私有节点域名 + hosts 映射场景（取自真实订阅）：
  * 节点域名经 proxy-server-nameserver-policy 指向本地 listen 监听，hosts 把节点域名映射为
- * 国内 CDN 域名或固定 IP；`US-FREE` 不在 policy 中，用于验证条件 4 命中后为全量改写。
+ * 国内 CDN 域名或固定 IP；proxy-server-nameserver 为公共 DNS，改写由条件 3（policy 条目指向
+ * 本地 listen）触发，改写后原域名不再命中节点域名，策略整体不输出。
  */
 function nowhereBackendSubscription() {
   return {
@@ -332,6 +334,20 @@ function invisibleCharsSubscription() {
   };
 }
 
+/** 家宽（住宅/原生 IP）节点场景：用于验证家宽过滤器与家宽节点策略组 */
+function homeBroadbandSubscription() {
+  return {
+    proxies: [
+      { name: '🇭🇰 香港 家宽 01', type: 'ss', server: 'a.example.com', port: 443, cipher: 'aes-256-gcm', password: 'x' },
+      { name: '日本 住宅 IP 02', type: 'ss', server: 'b.example.com', port: 443, cipher: 'aes-256-gcm', password: 'x' },
+      { name: '家宽专线 03', type: 'ss', server: 'c.example.com', port: 443, cipher: 'aes-256-gcm', password: 'x' },
+      { name: '🇺🇸 美国 ISP 04', type: 'ss', server: 'd.example.com', port: 443, cipher: 'aes-256-gcm', password: 'x' },
+      { name: '原生IP 香港 05', type: 'ss', server: 'e.example.com', port: 443, cipher: 'aes-256-gcm', password: 'x' },
+      { name: '🇸🇬 新加坡 06', type: 'ss', server: 'f.example.com', port: 443, cipher: 'aes-256-gcm', password: 'x' },
+    ],
+  };
+}
+
 module.exports = {
   typicalSubscription,
   minimalSubscription,
@@ -341,5 +357,6 @@ module.exports = {
   localListenPolicySubscription,
   nowhereBackendSubscription,
   invisibleCharsSubscription,
+  homeBroadbandSubscription,
   withInvisibleChars,
 };

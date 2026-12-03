@@ -5,7 +5,7 @@
  * 本仓库：https://github.com/WhiCCX0/MyClash-A-
  * 脚本链接：https://raw.githubusercontent.com/WhiCCX0/MyClash-A-/main/Script/Script.js
  * 附加功能：Claude 固定出口、Gemini Web / AI Studio 独立分流（构建时自动注入）
- * 构建基于上游提交：06885c3a39037319266f08d46ae9c5ca649d07a9
+ * 构建基于上游提交：c112deb48df99603d58d601c15f82ebd3c6575b5
  * 友情推荐，非常好用、省电且内存占用低的代理软件：https://github.com/appshubcc/Bettbox
  */
 
@@ -362,9 +362,9 @@ const baseGroups = [
   },
 ];
 
+// 仅用于在Bettbox上显示图形化界面
 const regionServiceConfigs = regionDefinitions.map((region) => ({
   name: region.name,
-  baseOption: selectBaseOption,
   icon: region.icon,
   isRegionGroup: true,
 }));
@@ -873,10 +873,6 @@ function buildFunctionalGroups(filteredProxies, generatedRegionGroups, customize
     (svc.priority ? priorityRules : functionalRules).push(...(svc.rules || []));
     functionalIpRules.push(...(svc.ipRules || []));
     Object.assign(finalRuleProviders, svc.providers || {});
-  }
-
-  for (const svc of serviceGroupConfigs) {
-    if (!ruleOptionsEnable[svc.name]) continue;
 
     const groupProxies = svc.includeAll
       ? [...allProxiesNames]
@@ -1482,7 +1478,7 @@ function isIpAddress(server) {
 }
 
 /**
- * 简化节点域名策略：将相同 DNS 的节点域名按后缀归类，至少三段的域名可合并为 +. 后缀形式
+ * 简化节点域名策略：将相同 DNS 的节点域名按后缀归类，至少三段的域名可合并为 . 后缀形式
  */
 function simplifyDomainPolicy(policy) {
   const groups = new Map();
@@ -1521,7 +1517,7 @@ function simplifyDomainPolicy(policy) {
     const sameDns = domains.every(({ dnsKey }) => dnsKey === firstDnsKey);
 
     if (domains.length >= 2 && sameDns) {
-      result[`+.${suffix}`] = domains[0].dns;
+      result[`.${suffix}`] = domains[0].dns;
     } else {
       for (const { domain, dns } of domains) {
         result[domain] = dns;

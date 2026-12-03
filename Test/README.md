@@ -9,35 +9,30 @@
 ```bash
 node Test/run-tests.js
 # 或
-npm --prefix Test test
+pnpm test
 ```
 
-推荐使用 Node.js 24。CI 固定使用 Node.js 24 和锁文件，确保测试依赖可复现。
+仅需要 Node.js。
 
 可按需只运行某一部分（参数可组合）：
 
 ```bash
 node Test/run-tests.js --node     # 仅 Node 单元+集成测试
-node Test/run-tests.js --es2020   # 仅 ES2020 兼容性检查
 node Test/run-tests.js --quickjs  # 仅 QuickJS 引擎验证
 ```
 
 ### 兼容性验证（可选依赖）
 
-`run-tests.js` 会自动执行两项兼容性验证，分别依赖两个 npm 包，首次使用前安装：
+`run-tests.js` 会自动执行 QuickJS 引擎验证，依赖 `quickjs-emscripten`。`Test/` 是仓库 pnpm workspace 的成员，在**仓库根目录**装一次依赖即可：
 
 ```bash
-npm ci --prefix Test
+pnpm install
 ```
 
-- **ES2020 兼容性检查**：用 `espree` 以 `ecmaVersion: 2020` 解析脚本（任何 ES2021+ 语法都会报错），并静态扫描是否使用了 ES2021+ 的内置 API。
-  单独运行：`npm --prefix Test run test:es2020`（等价于 `node Test/run-tests.js --es2020`）
 - **QuickJS 引擎验证**：用真实 QuickJS 引擎加载脚本并调用 `main()`。
-  单独运行：`npm --prefix Test run test:quickjs`（等价于 `node Test/run-tests.js --quickjs`）
+  单独运行：`pnpm --dir Test run test:quickjs`（等价于 `node Test/run-tests.js --quickjs`）
 
-本地缺少依赖时，对应检查会跳过；CI 会先执行 `npm ci --prefix Test`，要求这些检查实际运行，而不是跳过。
-
-`format_and_test` 工作流只读检查格式与测试，不会自动提交或覆盖仓库文件。自动更新发布仍由 `sync-myclash.yml` 验证后负责。
+依赖未安装时，该部分会自动跳过（不影响其余测试结果）。
 
 ## 覆盖内容
 
@@ -45,12 +40,13 @@ npm ci --prefix Test
 
 - `matchDomainPattern`：精确 / `+.` / `.` / `*.` / 中间通配符、大小写
 - `applyHostsToProxies`：hosts 映射改写节点 server（精确/通配/数组取值/优先级/链式映射，回环映射防御性终止）
-- `stripDnsSuffix`：# 策略组后缀处理（#direct 或 #direct&参数 整条保留，direct 后接其他字符仍剥离）
-- `getMatchedRegions`：香港 / 日本 / 美国 / 新加坡 / 台湾（全量版）以及低/高倍率匹配；名称夹零宽/不可见字符时仍能匹配
+- `stripDnsSuffix`：`#` 策略组后缀处理（后缀含 direct/直连 时规范化为 `#DIRECT`，否则剥离）
+- `simplifyDomainPolicy`：相同 DNS 的节点域名按后缀压缩为 `.` 规则（只覆盖子域，不吞掉后缀本身），不同 DNS 或不足三段时保留精确规则
+- `getMatchedRegions`：香港 / 日本 / 美国 / 新加坡 / 台湾以及低/高倍率匹配；家宽关键词匹配；名称夹零宽/不可见字符时倍率匹配仍生效
 - `toMatchableName`：取节点名「可用于匹配」的形式——剥离零宽/不可见字符（含双向控制符、隐形运算符、隔离符、谚文填充符、BOM），保留 ZWJ/ZWNJ 与变体选择符；仅供正则匹配使用，不改动原节点名
 - `normalizeProxyName`：自动补国旗、折叠空格、保持原名
-- `fixDialerProxy`：重命名引用更新、引用目标不存在时移除、未变引用保留
-- `buildCustomizeGroups`：自定义节点标准化、与订阅节点重名加“自建-”前缀、内部去重、构建“自建节点”策略组
+- `fixDialerProxy`：引用目标不存在时移除引用、无引用字段时原样返回（引用改名/保留由集成测试覆盖）
+- `buildCustomizeGroups`：未配置自定义节点时不生成组、未重名保持原名、前缀后仍重名继续加前缀、链式代理启用但未配置节点时抛错
 
 ### 集成测试（main 覆写）
 
@@ -63,26 +59,27 @@ npm ci --prefix Test
     - `proxy-server-nameserver` **仅有一个条目**且该条目指向本地监听 → 全量改写。本地监听判定：`listen` 必须写成 `host:port`（未写端口一律不判定）；DNS 端口需与 `listen` 一致（DNS 未写端口按 53，不按协议区分）；host 相同，或 DNS 为回环地址且 `listen` 为通配（`0.0.0.0` / `::`）或回环地址
     - **节点域名**的 `nameserver-policy` / `proxy-server-nameserver-policy` 条目**仅有 1 条 DNS** 且指向本地监听 → 全量改写
     - 其余情况不改写；私有 DNS 始终取自 `nameserver` ∪ `proxy-server-nameserver`（指向本地监听的地址会被剔除）
-  - 补齐策略：逐域补齐——仅对**未被已有策略覆盖**的节点域名写入私有 DNS（精确、`+.`、`.`、`*` 形式的策略都算已覆盖）；补齐后若策略条目数正好等于节点域名数（键全是节点域名），再按后缀压缩（同后缀 ≥2 条且 DNS 相同 → `+.` 规则），否则原样输出
+  - 补齐策略：逐域补齐——仅对**未被已有策略覆盖**的节点域名写入私有 DNS（精确、`+.`、`.`、`*` 形式的策略都算已覆盖）；补齐后若策略条目数正好等于节点域名数（键全是节点域名），再按后缀压缩（同后缀 ≥2 条且 DNS 相同 → `.` 规则），否则原样输出
   - 节点域名 policy/fake-ip-filter 一律按改写后的 server 匹配：改写为 IP 的域名不保留；policy 条目中只要含有指向本地监听的 DNS，整条丢弃（其域名随后按补齐规则处理）
-  - 本仓库额外守护：`default-nameserver`、`proxy-server-nameserver` 与 `fake-ip-filter` 头部固定条目顺序（防止上游重构时静默改变）
-- 配置选项开关（过滤高倍率 / 自动选择组 / 隐藏手动组 / 分流组添加所有节点 / 代理 QUIC 阻断 / 关闭分流组）
-- 自定义节点：未配置时不生成自定义节点组；配置后生成“自建节点”组、重名加“自建-”前缀、不参与 hosts 改写与 DNS 域名处理、默认代理/GLOBAL/手动选择包含自定义节点
+- 配置选项开关（过滤高倍率 / 自动选择组 / 隐藏手动组 / 生成高低倍率组 / 生成家宽节点组 / 分流组添加所有节点 / QUIC 屏蔽 / 关闭分流组）
+- 家宽节点：生成“家宽节点”组（含 Home 图标），地区家宽节点同时归地区组，无地区关键词的家宽节点入“其他节点”组；`生成家宽节点组=false` 时不再生成该组，节点仍按地区 / 其他节点归类
+- 自定义节点：未配置时不生成自定义节点组；配置后生成自定义节点组（链式代理启用时名“链式落地”，否则“自建节点”）、重名加“自建-”前缀、不参与 hosts 改写与 DNS 域名处理、默认代理/GLOBAL/手动选择包含自定义节点
+- 链式代理：启用后自定义节点强制 `dialer-proxy` 指向“链式中转”组（覆盖已有值），该组仅含订阅节点且仅嵌套进 GLOBAL；未启用时自定义节点组名为“自建节点”、不生成“链式中转”组
 - 异常场景（空节点、仅 DIRECT/REJECT/rematch 类型、全部可过滤节点 → 抛错）
 
 ## 文件结构
 
 ```text
 Test/
-├── package.json            # npm test / test:es2020 / test:quickjs 脚本
-├── run-tests.js            # 唯一入口：Node 测试 + ES2020 检查 + QuickJS 验证（支持 --node/--es2020/--quickjs 筛选）
+├── package.json            # test / test:quickjs 脚本
+├── run-tests.js            # 唯一入口：Node 测试 + QuickJS 验证（支持 --node/--quickjs 筛选）
 ├── README.md
 ├── lib/
 │   ├── loader.js           # vm 沙箱加载脚本并暴露 main / 内部函数 / ruleOptionsEnable
 │   ├── harness.js          # 轻量断言与 ✓/✗ 输出、汇总
+│   ├── options.js          # ruleOptionsEnable 临时覆写与恢复（单元/集成共用）
 │   ├── fixtures.js         # 模拟订阅配置（典型/精简/空/仅type过滤/全部可过滤/hosts映射/通配映射/链式映射/零宽字符）
-│   ├── scripts.js          # 待测试脚本列表（单一来源，供 run-tests / 两个检查模块共用）
-│   ├── es2020-check.js     # ES2020 兼容性检查逻辑（espree 语法 + 内置 API 静态扫描）
+│   ├── scripts.js          # 待测试脚本列表（单一来源，供 run-tests / quickjs-check 共用）
 │   └── quickjs-check.js    # QuickJS 兼容性验证逻辑（语法解析/顶层执行/main 调用）
 └── suites/
     ├── unit.js             # 纯函数单元测试
@@ -92,4 +89,13 @@ Test/
 ## 说明
 
 - 通过 `vm` 沙箱执行原脚本并在末尾追加导出语句来获取内部符号，**不会修改 `Script/` 目录下的原文件**。
-- 测试通过修改导出的 `ruleOptionsEnable` 对象来模拟配置项开关，用 `withOptions` 保证用后恢复。
+- 测试通过修改导出的 `ruleOptionsEnable` 对象来模拟配置项开关，用 `lib/options.js` 的 `withOptions` 保证用后恢复。
+
+## 本仓库相对上游的差异
+
+- 测试套件以上游 `Test/` 为基线，跟随上游同步；仅保留以下差异：
+  - `lib/es2020-check.js`：额外做 ES2020 语法与内置 API 静态扫描（mihomo 的 QuickJS 为 ES2020 级别，上游已移除该检查），用 `node run-tests.js --es2020` 单独跑。
+  - `suites/integration.js`：极简模式策略组断言剔除本仓库注入的 `Claude固定出口` / `Gemini Web` 两个组。
+  - 本仓库守护项：固定 `default-nameserver` / `proxy-server-nameserver` 与 `fake-ip-filter` 头部顺序、`拉斯维加斯` 归入美国组（两种脚本）。
+  - `suites/unit.js`：`isIpAddress` 严格校验（拒绝越界 IPv4、接受方括号 IPv6）。
+  - `lib/loader.js`：额外导出 `isIpAddress` / `defaultDNS` / `proxyServerDNS` 供上述断言使用。

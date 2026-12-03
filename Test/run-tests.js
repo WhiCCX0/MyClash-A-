@@ -50,8 +50,8 @@ async function main() {
       const api = loadScript(script.file);
       const h = new Harness(script.label);
 
-      runUnitTests(h, api, script.meta);
-      runIntegrationTests(h, api, script.meta, fx, loadScript, script.file);
+      runUnitTests(h, api);
+      runIntegrationTests(h, api, fx, loadScript, script.file);
       printDemo(api, script.label, script.meta);
 
       const s = h.summary();
@@ -60,7 +60,7 @@ async function main() {
     }
   }
 
-  // ES2020 兼容性检查（语法 + 内置 API 静态扫描，未安装 espree 时自动跳过）
+  // ES2020 兼容性检查（语法 + 内置 API 静态扫描；mihomo 的 QuickJS 为 ES2020 级别）
   if (shouldRunES2020) {
     const hES2020 = new Harness('ES2020 兼容性检查');
     runES2020Checks({ harness: hES2020 });

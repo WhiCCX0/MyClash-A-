@@ -22,10 +22,11 @@ const EXPORT_SUFFIX = `
   toMatchableName,
   normalizeProxyName,
   fixDialerProxy,
+  ruleOptionsEnable,
+  Compatible_With_Bettbox,
   isIpAddress,
   defaultDNS,
-  proxyServerDNS,
-  ruleOptionsEnable
+  proxyServerDNS
 };
 // 仅全量版存在 buildCustomizeGroups，精简版无此函数时保持导出不报错
 if (typeof buildCustomizeGroups !== 'undefined') {
