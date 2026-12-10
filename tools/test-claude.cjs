@@ -484,7 +484,123 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   const readme = applyTestDeltas('Test/README.md', '# T\n');
   assert.ok(readme.includes('## 本仓库相对上游的差异'), 'README 应追加差异说明');
   assert.equal(applyTestDeltas('Test/README.md', readme), readme, 'README 追加应幂等');
+  const integrationSrc = fs.readFileSync('Test/suites/integration.js', 'utf8');
+  assert.ok(integrationSrc.includes('forkMixedPoolFallbackPsn'), 'integration 应叠加混合池断言');
+  assert.ok(integrationSrc.includes('forkMixedPoolFallbackNs'), 'integration 应叠加 nameserver 混合池断言');
+  assert.equal(
+    applyTestDeltas('Test/suites/integration.js', integrationSrc),
+    integrationSrc,
+    'integration 差异叠加应幂等',
+  );
   console.log('PASS sync-upstream test suite deltas');
+}
+
+// 上游加固：三项均幂等，且锚点被破坏时必须抛错（不再静默跳过）
+{
+  const isIpAnchor = [
+    'function isIpAddress(server) {',
+    "  return /^\\d{1,3}(\\.\\d{1,3}){3}$/.test(server) || server.includes(':');",
+    '}',
+  ].join('\n');
+  const simplifyAnchor = [
+    "    const parts = domain.split('.');",
+    '',
+    '    if (parts.length < 3) {',
+    '      groups.set(`keep:${domain}`, [{ domain, dns, dnsKey }]);',
+    '      continue;',
+    '    }',
+    '',
+    "    const suffix = parts.slice(-2).join('.');",
+  ].join('\n');
+  const nodeDnsAnchor = [
+    '  if (privateDNS.length > 0) {',
+    '    const coveredPatterns = Object.keys(nodeDomainPolicies);',
+    '    for (const domain of proxyDomains) {',
+    '      if (!coveredPatterns.some((pattern) => matchDomainPattern(pattern, domain))) {',
+    '        nodeDomainPolicies[domain] = privateDNS;',
+    '      }',
+    '    }',
+    '  }',
+  ].join('\n');
+  const upstreamLike = [isIpAnchor, simplifyAnchor, nodeDnsAnchor].join('\n\n');
+  const hardened = hardenUpstreamSource(upstreamLike);
+  assert.notEqual(hardened, upstreamLike, '存在上游锚点时必须应用加固');
+  // 标记是加固后独有的整条核心语句（不是裸标识符 / 正则内部片段）
+  const markers = [
+    'if (/^(?:(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$/.test(host))',
+    "const twoLevelTld = /^(?:co|com|net|org|gov|edu|ac|ne|or)\\.[a-z]{2}$/.test(parts.slice(-2).join('.'));",
+    'const fallbackNodeDns = hasPublicProxyDns ? [...new Set([...privateDNS, ...proxyServerDNS])] : privateDNS;',
+  ];
+  for (const marker of markers) {
+    assert.ok(hardened.includes(marker), '加固后应出现标记 ' + marker);
+  }
+  assert.ok(hardened.includes('nodeDomainPolicies[domain] = fallbackNodeDns;'), '未覆盖的节点域名应写入兜底列表');
+  assert.ok(hardened.includes('effectiveProxyDnsPool'), '应计算原订阅生效的节点解析池');
+  assert.ok(
+    hardened.includes(
+      'const nonLocalPsn = proxyServerNameservers.filter((dns) => !isLocalListenDns(stripDnsSuffix(dns), listen));',
+    ),
+    '应先剔除本地监听条目再回退 nameserver',
+  );
+  assert.ok(!hardened.includes('拉斯维加斯'), '上游已内置拉斯维加斯，不再注入旧替换');
+  assert.equal(hardenUpstreamSource(hardened), hardened, '重复加固应幂等');
+
+  // 已加固（标记命中）即跳过，即使上游锚点不存在
+  const markersOnly = [
+    'function isIpAddress(server) {',
+    '  ' + markers[0] + ' {',
+    '    return true;',
+    '  }',
+    '}',
+    '    ' + markers[1],
+    '    ' + markers[2],
+  ].join('\n');
+  assert.equal(hardenUpstreamSource(markersOnly), markersOnly, '已加固的源码不得重复改写');
+
+  // 缺陷⑤：源码里出现裸标识符或同段正则文本时，不得被当成「已加固」而静默跳过
+  const bareIdentifiers = [
+    upstreamLike,
+    'const twoLevelTld = 1;',
+    'const hasPublicProxyDns = 2;',
+    "const octets = '25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d';",
+  ].join('\n');
+  const hardenedBare = hardenUpstreamSource(bareIdentifiers);
+  for (const marker of markers) {
+    assert.ok(hardenedBare.includes(marker), '裸标识符不得导致加固被跳过：' + marker);
+  }
+  assert.throws(
+    () =>
+      hardenUpstreamSource(
+        [
+          isIpAnchor,
+          simplifyAnchor,
+          nodeDnsAnchor.replace('= privateDNS;', '= [];'),
+          'const twoLevelTld = 1;',
+          'const hasPublicProxyDns = 2;',
+        ].join('\n\n'),
+      ),
+    /Upstream anchor missing: node DNS fallback block/,
+    '裸标识符不得掩盖锚点缺失',
+  );
+
+  // 锚点缺失：逐项抛错，禁止静默跳过
+  assert.throws(() => hardenUpstreamSource('const x = 1;'), /Upstream anchor missing: isIpAddress/);
+  assert.throws(
+    () => hardenUpstreamSource([isIpAnchor, nodeDnsAnchor].join('\n\n')),
+    /Upstream anchor missing: simplifyDomainPolicy/,
+  );
+  assert.throws(
+    () => hardenUpstreamSource([isIpAnchor, simplifyAnchor].join('\n\n')),
+    /Upstream anchor missing: node DNS fallback block/,
+  );
+  // 上游把策略块改坏（锚点不再命中）同样抛错
+  assert.throws(
+    () =>
+      hardenUpstreamSource([isIpAnchor, simplifyAnchor, nodeDnsAnchor.replace('= privateDNS;', '= [];')].join('\n\n')),
+    /Upstream anchor missing: node DNS fallback block/,
+  );
+  assert.throws(() => hardenUpstreamSource(null), /Invalid upstream source/);
+  console.log('PASS sync-upstream source hardening');
 }
 
 // Async unit tests for sync-upstream get() HTTP 4xx fail-fast & non-HTTPS rejection

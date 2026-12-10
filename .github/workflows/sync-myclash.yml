@@ -48,7 +48,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Format generated scripts, config templates, and test suite
         run: |
-          npx --yes prettier@3.9.10 --write Script/mihomoScript.js Script/Script.js Config/mihomoConfig.yaml Config/mihomoConfigLite.yaml Test/run-tests.js Test/lib/fixtures.js Test/lib/harness.js Test/lib/loader.js Test/lib/options.js Test/lib/quickjs-check.js Test/lib/scripts.js Test/suites/integration.js Test/suites/unit.js Test/README.md
+          npx --yes prettier@3.10.1 --write Script/mihomoScript.js Script/Script.js Config/mihomoConfig.yaml Config/mihomoConfigLite.yaml Test/run-tests.js Test/lib/fixtures.js Test/lib/harness.js Test/lib/loader.js Test/lib/options.js Test/lib/quickjs-check.js Test/lib/scripts.js Test/suites/integration.js Test/suites/unit.js Test/README.md
       - name: Check generated scripts, routing tests, and full test suite
         run: |
           node --check Script/mihomoScript.js

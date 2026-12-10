@@ -102,16 +102,23 @@ function runIntegrationTests(h, api, fx, loadScript, scriptFile) {
     h.assertEqual(out.dns['enhanced-mode'], 'fake-ip');
     // 相同 DNS 的节点域名按后缀压缩为一条规则；两侧的私有 DNS 都参与，并统一剥离 # 后缀
     const policy = out.dns['proxy-server-nameserver-policy'];
+    // forkMixedPoolFallbackPsn：混合池下未被 policy 覆盖的节点域名补齐 proxyServerDNS 公共兜底
     h.assertDeep(policy['.example.com'], [
       'https://private.example-dns.com/dns-query',
       'https://private-proxy.example-dns.com/dns-query',
+      ...api.proxyServerDNS,
     ]);
     h.assert(!('hk1.example.com' in policy), '压缩后不应保留冗余的精确子域规则');
-    // 公共 DNS 不进入 policy
+    // 订阅自带的公共 DNS 不进入 policy；公共兜底只来自本仓库固定的 proxyServerDNS
     const policyText = JSON.stringify(policy);
     h.assert(!policyText.includes('8.8.8.8'), 'nameserver 公共 DNS 应被过滤');
-    h.assert(!policyText.includes('223.5.5.5'), 'proxy-server-nameserver 公共 DNS 应被过滤');
-    h.assert(!policyText.includes('#'), '私有 DNS 不应含 # 后缀');
+    h.assert(!policy['.example.com'].includes('223.5.5.5'), 'proxy-server-nameserver 公共 DNS 应被过滤');
+    const privateOnly = policy['.example.com'].filter((dns) => !api.proxyServerDNS.includes(dns));
+    h.assertDeep(privateOnly, [
+      'https://private.example-dns.com/dns-query',
+      'https://private-proxy.example-dns.com/dns-query',
+    ]);
+    h.assert(!privateOnly.some((dns) => dns.includes('#')), '私有 DNS 不应含 # 后缀');
   });
   h.test('私有 DNS 后缀处理：非 direct 剥离、direct/直连 规范化为 #DIRECT', () => {
     // 没有 proxy-server-nameserver 时私有 DNS 取自 nameserver
@@ -503,9 +510,11 @@ function runIntegrationTests(h, api, fx, loadScript, scriptFile) {
     };
     const policy = api.main(cfg).dns['proxy-server-nameserver-policy'];
     // 两个私有 DoH 被保留（host 不含公共 DNS 关键字），展开写法的 IPv6 公共 DNS 被过滤
+    // forkMixedPoolFallbackNs：nameserver 混配私有 + 公共 DNS 时同样补齐 proxyServerDNS 公共兜底
     h.assertDeep(policy['.example.com'], [
       'https://private.example.org/alidns/dns-query',
       'https://private.example.org/dns-query?tag=doh.pub',
+      ...api.proxyServerDNS,
     ]);
   });
   h.test('无 dns/hosts 输入时生成默认配置', () => {

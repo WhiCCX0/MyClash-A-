@@ -22,11 +22,12 @@
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 原始位图参考                     | `Icons/png/<Name>.png`                                                                                                                                                                                                                           |
 | 统一化矢量（对外提供的就是这套） | `Icons/svg/<Name>.svg`                                                                                                                                                                                                                           |
-| 命名                             | PascalCase、无下划线/连字符；png 与 svg **同名一一对应**（当前 39 对）                                                                                                                                                                           |
+| 命名                             | PascalCase、无下划线/连字符；png 与 svg **同名一一对应**（当前 42 对）                                                                                                                                                                           |
 | 引用格式                         | `https://cdn.jsdmirror.com/gh/AIsouler/MyClash@main/Icons/svg/<Name>.svg`；**JS 脚本里前缀已提为 `iconBaseUrl`**，写成 `` `${iconBaseUrl}<Name>.svg` ``；YAML 不支持变量，仍写全量                                                               |
-| 引用位置                         | `Script/mihomoScript.js`（43）、`Script/Script.js`（24）、`Config/mihomoConfig.yaml`（36）、`Config/mihomoConfigLite.yaml`（18）（共 121 处）                                                                                                    |
+| 引用位置                         | `Script/mihomoScript.js`（48）、`Script/Script.js`（27）、`Config/mihomoConfig.yaml`（38）、`Config/mihomoConfigLite.yaml`（19）（共 132 处）                                                                                                    |
 | 规则集引用                       | 脚本里已提为 `const ruleSetBaseUrl`（`…/gh/appshubcc/bett-rules@meta/geo/`），写成 `` `${ruleSetBaseUrl}geosite/<name>.mrs` ``；`path-in-bundle` 是包内本地路径，与之无关；少数第三方规则集（Emby / emos / cn-additional）仓库不同，仍写全量 URL |
-| 回归测试                         | `node Test/run-tests.js`（改过脚本必跑，当前 191 项；含 ES2020 语法检查与 QuickJS 实跑 `main()`）                                                                                                                                                |
+| 回归测试                         | `node Test/run-tests.js`（改过脚本必跑，当前 203 项；含 ES2020 语法检查与 QuickJS 实跑 `main()`）                                                                                                                                                |
+| DNS 处理流程文档                 | `Docs/DNSProcessingFlow.md`（上游流程图 + 本仓库混合私有 / 公共 DNS 兜底差异说明）                                                                                                                                                               |
 
 ---
 
@@ -51,10 +52,10 @@
   3. **圆形 / 近圆形一律不动**（圆形徽章、圆角徽章、环形、八边形…）。⚠️ 别用「方形度 = 短边/长边」去筛：满圆也是 **1.000**，与方形无法区分（2026-09-28 首次自动判定即因此误伤 6 个圆形徽章，被用户当场纠正）；
   4. **国旗（America / Japan / HongKong / China / Taiwan / Singapore）一律不动**；字形、宽扁、细线稿类同样不动；
   5. 缩放只改最外层 `transform`（`translate(512+k(tx−512), 512+k(ty−512)) scale(k·s)`，绕画布中心 ⇒ 居中不变），几何 / 渐变 / 结构一字不动；白名单**分两档**：**尖角方形 −10%（`k=0.90`）**、**四角弧形的方形 −5%（`k=0.95`）**，当前名单与判定依据见 §5.17。
-- ⚠️ **唯一允许的「非等比」例外：`OpenAI.svg` 用 `scale(sx sy)`**（2026-09-28 用户要求"左右两边紧贴画布边缘"）：官方矢量内容盒 256.03×259.53 ⇒ 长宽比 0.9865，等比归一后左右各留 6.75px，故把 x 单独放大 **1.336%** 补满 1024×1024 —— `translate(11.0206 10.8145) scale(3.9139042 3.8623049)`。**其余 37 个图标一律等比，别把这个例外"修回"等比**（起因、取舍与验收见 §5.18）。Flutter 侧已核：`vector_graphics_compiler` 的 `_parseSvgScale` 支持 1~2 个参数。
+- ⚠️ **唯一允许的「非等比」例外：`OpenAI.svg` 用 `scale(sx sy)`**（2026-09-28 用户要求"左右两边紧贴画布边缘"）：官方矢量内容盒 256.03×259.53 ⇒ 长宽比 0.9865，等比归一后左右各留 6.75px，故把 x 单独放大 **1.336%** 补满 1024×1024 —— `translate(11.0206 10.8145) scale(3.9139042 3.8623049)`。**其余 41 个图标一律等比，别把这个例外"修回"等比**（起因、取舍与验收见 §5.18）。Flutter 侧已核：`vector_graphics_compiler` 的 `_parseSvgScale` 支持 1~2 个参数。
 - `transform` 只有 `tx/ty` 全为 0 且 `s == 1` 时才省略（**整份连外层 `<g>` 一起省**，直接 `<defs>` + 图形元素；当前唯一实例是 `Patreon.svg` —— 圆正好铺满画布）。⚠️ 原文举的 `EHentai` 有误：它 `scale(1.6461000)`，必须带 `<g>`。
 - **除这个最外层 `<g>` 外，不要再靠 `transform` 搬图形**：要整组平移/缩放，就**直接改坐标数值**（坐标改完若内容包围盒变了，再按上面两式重算 `tx/ty/s`）。理由：内容坐标才是这套文件的"真身"，多一层 `transform` 等于同一几何存在两套坐标 —— §5 的按坐标审计、§4.2 的回归基线全部对不上，还容易被当成 §1.3 的「无操作 `transform`」顺手删掉。2026-09-26 起 `America`（§5.11）/ `Singapore`（§5.12）的内部图案位移已写回坐标。
-- 文件风格：**CRLF 换行**（全仓库 39 个文件实测都是 CRLF；写入时用 `open(..., newline="")` 保留，理由见 §5.17）、**4 空格缩进**为主（`EHentai` / `HongKong` / `Japan` / `Proxy` / `RoundRobin` / `Server` / `WorldMap` 等历史文件是 2 空格或混用，别顺手重排）、一个标签一行、属性不折行；不加 `<?xml?>` 声明。⚠️ 本节原写"LF 换行、2 空格缩进"与仓库实际不符，已按实测更正（2026-10-04）。
+- 文件风格：**CRLF 换行**（仓库 42 个 SVG 中 39 个实测都是 CRLF；写入时用 `open(..., newline="")` 保留，理由见 §5.17）、**4 空格缩进**为主（`EHentai` / `HongKong` / `Japan` / `Proxy` / `RoundRobin` / `Server` / `WorldMap` 等历史文件是 2 空格或混用，别顺手重排）、一个标签一行、属性不折行；不加 `<?xml?>` 声明。⚠️ 本节原写"LF 换行、2 空格缩进"与仓库实际不符，已按实测更正（2026-10-04）。⚠️ 例外：上游导入的 `Home.svg` / `Korea.svg` / `Reddit.svg` **保留上游原字节**（均为 LF 换行；`Home.svg` / `Reddit.svg` 属性折行；三者 `<defs>` 都在 `<g>` 内），为保持与 `upstream/main` 字节一致，**勿顺手重排或改成 CRLF**。
 - 渐变坐标**不用改**：`userSpaceOnUse` 的坐标随外层 `scale` 一起缩放；`objectBoundingBox` 本来就与坐标无关。
 - **默认带渐变**：每条上色 `path` 的 `fill` 用 `linearGradient`（做法与验收见 §1.4），不要写成纯色。
 
@@ -785,7 +786,7 @@ Singapore 实测：`C1 (249.4028, 330.6168) R1 132.9217`（rms 0.72）、`C2 (34
 - **代价**：横向比纵向多 **1.336%**（1024px 下 13.7px；32px 显示尺寸下约 0.4px，肉眼不可辨）。这是"四边紧贴"与"绝不形变"之间唯一的取舍 —— 下次遇到同类需求**先量化长宽比、再让用户定**。
 - **验收**：4096 渲染实测可见盒 **1024.000 × 1024.000，四边余量全 0**；`transform` 计数仍 1、无 `<style>/<filter>/<mask>/xlink:`、`url(#gradient_0)` 可解析、CRLF 行尾与 15 行版式不变。
 - **Flutter 兼容已核**：`vector_graphics_compiler`（本机 pub cache）`lib/src/svg/parsers.dart` L114–120 `_parseSvgScale` 明确支持 1~2 个参数（`params.length < 2 ? x : params[1]`）✓。
-- ⚠️ **别顺手"修回"等比**：§1.1「非 1:1 图标不要拉伸铺满」对**其余 36 个图标**仍然生效，本条是用户明确要求的特例。
+- ⚠️ **别顺手"修回"等比**：§1.1「非 1:1 图标不要拉伸铺满」对**其余 41 个图标**仍然生效，本条是用户明确要求的特例。
 
 ## 6. 命名与引用
 
@@ -847,8 +848,8 @@ Start-Process -FilePath "<python.exe>" -ArgumentList '-m','http.server','8765','
 
 ---
 
-## 9. 当前图标清单（39）
+## 9. 当前图标清单（42）
 
-`AdBlock, Airport, America, Apple, Auto, Available, Bitcoin, Bypass, OpenAI, China, EHentai, Emby, Fcm, GitHub, Global, Google, HongKong, Japan, Line, Meta, Microsoft, Netflix, PayPal, Patreon, PikPak, Proxy, RoundRobin, Server, Singapore, Spotify, Stack, Static, Steam, Taiwan, Telegram, TikTok, Twitter, WorldMap, YouTube`
+`AdBlock, Airport, America, Apple, Auto, Available, Bitcoin, Bypass, OpenAI, China, EHentai, Emby, Fcm, GitHub, Global, Google, Home, HongKong, Japan, Korea, Line, Meta, Microsoft, Netflix, PayPal, Patreon, PikPak, Proxy, Reddit, RoundRobin, Server, Singapore, Spotify, Stack, Static, Steam, Taiwan, Telegram, TikTok, Twitter, WorldMap, YouTube`
 
 每个文件里都已烘焙好 `translate(tx ty) scale(s)`，需要复现规则时直接读该文件的 `transform` 即可。

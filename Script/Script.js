@@ -5,7 +5,7 @@
  * 本仓库：https://github.com/WhiCCX0/MyClash-A-
  * 脚本链接：https://raw.githubusercontent.com/WhiCCX0/MyClash-A-/main/Script/Script.js
  * 附加功能：Claude 固定出口、Gemini Web / AI Studio 独立分流（构建时自动注入）
- * 构建基于上游提交：304a5a03eeaa49d51d2d57c8b9023c6d3cb11c1f
+ * 构建基于上游提交：a5de67b35d15460ca99797af8f45280810cf89e7
  * 友情推荐，非常好用、省电且内存占用低的代理软件：https://github.com/appshubcc/Bettbox
  */
 
@@ -185,7 +185,7 @@ const rateRegionDefinitions = [
   {
     name: lowRateRegionName,
     regex:
-      /^(?!.*(?:剩|期)).*(?:(?<![\d.])0(\.[0-5]|[*×✕✖⨯⨉x倍]))|(?:[*×✕✖⨯⨉x]0)|^(?!.*(?:客户端|软件)).*下载|低倍|免费|(?<![A-Za-z])free(?![A-Za-z])/i,
+      /^(?!.*(?:剩|期)).*(?:(?<![\d.])0(\.[0-5]|[*×✕✖⨯⨉x倍]))|(?:[*×✕✖⨯⨉x]0)|^(?!.*(?:客户端|软件)).*下载|低倍|免费|实验性|(?<![A-Za-z])free(?![A-Za-z])/i,
     icon: `${iconBaseUrl}Available.svg`,
   },
   {
@@ -1755,10 +1755,20 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
   }
 
   if (privateDNS.length > 0) {
+    // 本仓库加固：原订阅的节点解析池混配「限定作用域私有 DoH + 公共 DNS」时，
+    // 命中 policy 的节点域名不会回退到 proxy-server-nameserver，故补齐公共兜底 DNS。
+    // psn 只由本地监听条目构成时，真实解析链是 listen → nameserver，故先剔除本地监听再回退 nameserver。
+    const nonLocalPsn = proxyServerNameservers.filter((dns) => !isLocalListenDns(stripDnsSuffix(dns), listen));
+    const effectiveProxyDnsPool = nonLocalPsn.length > 0 ? nonLocalPsn : toDnsList(originalDnsConfig['nameserver']);
+    const hasPublicProxyDns = effectiveProxyDnsPool.some((dns) => {
+      const normalized = stripDnsSuffix(dns);
+      return normalized.length > 0 && !isLocalListenDns(normalized, listen) && isCommonDns(normalized);
+    });
+    const fallbackNodeDns = hasPublicProxyDns ? [...new Set([...privateDNS, ...proxyServerDNS])] : privateDNS;
     const coveredPatterns = Object.keys(nodeDomainPolicies);
     for (const domain of proxyDomains) {
       if (!coveredPatterns.some((pattern) => matchDomainPattern(pattern, domain))) {
-        nodeDomainPolicies[domain] = privateDNS;
+        nodeDomainPolicies[domain] = fallbackNodeDns;
       }
     }
   }

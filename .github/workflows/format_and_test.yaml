@@ -55,7 +55,7 @@ jobs:
 
       - name: Check formatting without changing repository files
         run: |
-          git ls-files -z '*.js' '*.cjs' '*.json' '*.yml' '*.yaml' | xargs -0 -r npx --yes prettier@3.9.10 --check
+          git ls-files -z '*.js' '*.cjs' '*.json' '*.yml' '*.yaml' | xargs -0 -r npx --yes prettier@3.10.1 --check
 
       - name: Run full test suites
         run: |
