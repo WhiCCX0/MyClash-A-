@@ -347,8 +347,66 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     assert.ok(!defaultGroup.proxies.includes('HY2-自动选择'));
     assert.ok(!result.rules.some((rule) => rule.endsWith(',HY2优选')), 'HY2 must not rewrite domain routing rules');
   });
+  check(file + '/HY2美国 keeps only US hysteria2 nodes with fallback default', () => {
+    const result = api.main({
+      proxies: [
+        node('🇺🇸 US HY2 01', 1, 'hysteria2'),
+        node('美国 HY2 02', 2, 'hysteria2'),
+        node('🇸🇬 SG HY2 01', 3, 'hysteria2'),
+        node('🇺🇸 US Trojan 01', 4, 'trojan'),
+      ],
+      dns: {},
+    });
+    const all = result['proxy-groups'];
+    const find = (name) => all.find((x) => x.name === name);
+    const us = find('HY2美国'),
+      fb = find('HY2美国-故障转移'),
+      auto = find('HY2美国-自动选择');
+    const usNames = result.proxies.map((p) => p.name).filter((n) => /US HY2 01|美国 HY2 02/.test(n));
+    assert.equal(usNames.length, 2);
+    assert.ok(us && fb && auto);
+    assert.equal(us.type, 'select');
+    assert.equal(us.hidden, false);
+    assert.equal(us['default-selected'], 'HY2美国-故障转移');
+    assert.deepEqual(plain(us.proxies), ['HY2美国-故障转移', 'HY2美国-自动选择', ...plain(usNames)]);
+    assert.equal(fb.type, 'fallback');
+    assert.equal(fb.hidden, true);
+    assert.ok(!('tolerance' in fb), 'fallback must not carry url-test tolerance');
+    assert.equal(fb.interval, 600);
+    assert.equal(fb.lazy, true);
+    assert.equal(typeof fb.url, 'string');
+    assert.deepEqual(plain(fb.proxies), plain(usNames));
+    assert.equal(auto.type, 'url-test');
+    assert.equal(auto.hidden, true);
+    assert.deepEqual(plain(auto.proxies), plain(usNames));
+    const order = plain(all.map((g) => g.name));
+    const at = order.indexOf('HY2优选');
+    assert.deepEqual(order.slice(at, at + 5), [
+      'HY2优选',
+      'HY2-自动选择',
+      'HY2美国',
+      'HY2美国-故障转移',
+      'HY2美国-自动选择',
+    ]);
+    for (const parent of ['默认代理', 'GLOBAL']) {
+      const g = find(parent);
+      assert.equal(g.proxies.filter((n) => n === 'HY2美国').length, 1);
+      assert.ok(!g.proxies.includes('HY2美国-故障转移') && !g.proxies.includes('HY2美国-自动选择'));
+    }
+    assert.ok(!result.rules.some((rule) => /,HY2美国/.test(rule)), 'HY2美国 must not rewrite routing rules');
+  });
+  check(file + '/HY2美国 is omitted when no US hysteria2 node exists', () => {
+    const result = api.main({
+      proxies: [node('🇸🇬 SG HY2 01', 1, 'hysteria2'), node('🇺🇸 US SS 01', 2, 'ss')],
+      dns: {},
+    });
+    const names = result['proxy-groups'].map((g) => g.name);
+    assert.ok(names.includes('HY2优选'));
+    assert.ok(!names.some((n) => n.startsWith('HY2美国')));
+    assert.ok(!result['proxy-groups'].find((x) => x.name === '默认代理').proxies.includes('HY2美国'));
+  });
   check(file + '/no eligible HY2 nodes means no empty groups', () => {
-    assert.ok(!groups.some((x) => x.name === 'HY2优选' || x.name === 'HY2-自动选择'));
+    assert.ok(!groups.some((x) => x.name.startsWith('HY2')));
     assert.ok(!byName.get('默认代理').proxies.includes('HY2优选'));
   });
   check(file + '/HY2 is available even in minimal mode', () => {
