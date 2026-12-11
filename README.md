@@ -118,7 +118,7 @@ DOMAIN,webchannel-alkalimakersuite-pa.clients6.google.com,Gemini Web
 
 - **`HY2美国-故障转移`**（`fallback`，默认选中）：按订阅顺序使用第一个可用节点，当前节点测速失败才切到下一个，出口 IP 稳定，适合 AI / 登录类服务。
 - **`HY2美国-自动选择`**（`url-test`）：始终选延迟最低的节点（50ms 容差内不切换），速度优先，但出口 IP 可能变化。
-- **成员：** 两个子组 + 全部美国 `hysteria2` 具体节点；同名 trojan 等其他协议节点不收录。测速 URL、超时、**600 秒**间隔与 `lazy` 沿用 MyClash 公共配置。
+- **成员：** 两个子组 + 全部美国 `hysteria2` 具体节点；同服务器、同地区的 trojan 等其他协议节点不收录。测速 URL、超时、**600 秒**间隔与 `lazy` 沿用 MyClash 公共配置。
 - **使用方法：** 与 `HY2优选` 一样仅追加到 `默认代理` 和 `GLOBAL` 的可选项末尾，不改变现有选择；需要时在 `默认代理` 中选择 `HY2美国`。没有美国 `hysteria2` 节点时不创建。
 
 ### Bettbox 中看不到 `Claude固定出口`？

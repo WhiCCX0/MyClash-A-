@@ -348,7 +348,7 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     assert.ok(!result.rules.some((rule) => rule.endsWith(',HY2优选')), 'HY2 must not rewrite domain routing rules');
   });
   check(file + '/HY2美国 keeps only US hysteria2 nodes with fallback default', () => {
-    const result = api.main({
+    const usInput = {
       proxies: [
         node('🇺🇸 US HY2 01', 1, 'hysteria2'),
         node('美国 HY2 02', 2, 'hysteria2'),
@@ -356,7 +356,9 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
         node('🇺🇸 US Trojan 01', 4, 'trojan'),
       ],
       dns: {},
-    });
+    };
+    const result = api.main(structuredClone(usInput));
+    const before = oldApi.main(structuredClone(usInput))['proxy-groups'];
     const all = result['proxy-groups'];
     const find = (name) => all.find((x) => x.name === name);
     const us = find('HY2美国'),
@@ -388,6 +390,13 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
       'HY2美国-故障转移',
       'HY2美国-自动选择',
     ]);
+    // HY2 groups are appended to the end only; existing members, order and default stay unchanged.
+    const withoutGemini = (names) => plain(names).filter((n) => n !== 'Gemini Web');
+    for (const parent of ['默认代理', 'GLOBAL']) {
+      const oldGroup = before.find((x) => x.name === parent);
+      assert.deepEqual(withoutGemini(find(parent).proxies), [...withoutGemini(oldGroup.proxies), 'HY2优选', 'HY2美国']);
+      assert.equal(find(parent)['default-selected'], oldGroup['default-selected']);
+    }
     for (const parent of ['默认代理', 'GLOBAL']) {
       const g = find(parent);
       assert.equal(g.proxies.filter((n) => n === 'HY2美国').length, 1);
@@ -403,7 +412,9 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     const names = result['proxy-groups'].map((g) => g.name);
     assert.ok(names.includes('HY2优选'));
     assert.ok(!names.some((n) => n.startsWith('HY2美国')));
-    assert.ok(!result['proxy-groups'].find((x) => x.name === '默认代理').proxies.includes('HY2美国'));
+    for (const parent of ['默认代理', 'GLOBAL']) {
+      assert.ok(!result['proxy-groups'].find((x) => x.name === parent).proxies.includes('HY2美国'));
+    }
   });
   check(file + '/no eligible HY2 nodes means no empty groups', () => {
     assert.ok(!groups.some((x) => x.name.startsWith('HY2')));
