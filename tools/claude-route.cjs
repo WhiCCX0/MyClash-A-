@@ -67,6 +67,8 @@ const BLOCK = [
   // Targeted Douyin candidates only; do not block general Douyin CDNs or Douyu.
   'DOMAIN-SUFFIX,xycdn.com,REJECT',
   'DOMAIN,pull-hs-f5-hot.flive.douyincdn.com,REJECT',
+  // Chatterfly (Tencent voice input) Bugly crash uploader: match the two handler binaries by install path only.
+  'PROCESS-PATH-REGEX,(?i).*\\\\Chatterfly\\\\.*\\\\crashpad_handler(_extension)?\\.exe$,REJECT',
 ];
 
 const ROUTE = [

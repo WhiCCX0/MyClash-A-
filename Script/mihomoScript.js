@@ -2338,6 +2338,7 @@ const BLOCK = [
   'DOMAIN-SUFFIX,mountaintoys.cn,REJECT',
   'DOMAIN-SUFFIX,xycdn.com,REJECT',
   'DOMAIN,pull-hs-f5-hot.flive.douyincdn.com,REJECT',
+  'PROCESS-PATH-REGEX,(?i).*\\\\Chatterfly\\\\.*\\\\crashpad_handler(_extension)?\\.exe$,REJECT',
 ];
 const ROUTE = [
   'DOMAIN-SUFFIX,anthropic.com,Claude固定出口',
