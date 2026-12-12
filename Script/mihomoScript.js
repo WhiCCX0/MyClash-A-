@@ -5,7 +5,7 @@
  * 本仓库：https://github.com/WhiCCX0/MyClash-A-
  * 脚本链接：https://raw.githubusercontent.com/WhiCCX0/MyClash-A-/main/Script/mihomoScript.js
  * 附加功能：Claude 固定出口、Gemini Web / AI Studio 独立分流（构建时自动注入）
- * 构建基于上游提交：a5de67b35d15460ca99797af8f45280810cf89e7
+ * 构建基于上游提交：5149edf74c4efa45e241b5ac813657e585e6e7c6
  * 友情推荐，非常好用、省电且内存占用低的代理软件：https://github.com/appshubcc/Bettbox
  */
 
@@ -2234,6 +2234,7 @@ function main(config) {
     'RULE-SET,private_ip,DIRECT',
     ...functionalIpRules,
     `MATCH,${ruleOptionsEnable.极简国内外分流模式 ? '默认代理' : '漏网之鱼'}`,
+    // 当代理 UDP 流量没有匹配上支持 UDP 的节点时，会继续往 MATCH 后面匹配，内核默认行为是 DIRECT，此处做拒绝处理
     'NETWORK,UDP,REJECT',
   ];
 
