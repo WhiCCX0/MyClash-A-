@@ -34,6 +34,7 @@ const FORK_README_NOTE = `
   - \`package.json\` / \`package-lock.json\`：含 \`espree\` 依赖与 \`--es2020\` 脚本。
 - 同步时叠加的差异（由同步工具用 marker 守卫）：
   - \`run-tests.js\`：接入 ES2020 检查与本仓库守护断言。
+  - \`lib/scripts.js\`：测试名单只保留本仓库构建的 \`Script/Script.js\` 与 \`Script/mihomoScript.js\`（上游 Concord 脚本不同步）。
   - \`lib/loader.js\`：额外导出 \`isIpAddress\` / \`defaultDNS\` / \`proxyServerDNS\`。
   - \`suites/integration.js\`：极简模式策略组断言剔除本仓库注入的 \`Claude固定出口\` / \`Gemini Web\`。
 `;
@@ -306,12 +307,13 @@ function applyTestDeltas(file, source) {
   let out = source.replace(/\r\n?/g, '\n');
 
   if (file === 'Test/lib/loader.js' && !out.includes('  isIpAddress,')) {
-    const anchor = '  ruleOptionsEnable,\n  Compatible_With_Bettbox\n};';
-    if (!out.includes(anchor)) throw Error('Test delta anchor missing: loader exports');
-    out = out.replace(
-      anchor,
-      '  ruleOptionsEnable,\n  Compatible_With_Bettbox,\n  isIpAddress,\n  defaultDNS,\n  proxyServerDNS\n};',
-    );
+    // 导出对象以 Compatible_With_Bettbox 那一行收尾；上游会改写这一行（如 concord 版改成 typeof 守卫），
+    // 只锚定「该行 + 对象结尾」，整行原样保留，在其后追加本仓库导出。
+    const anchor = /\n {2}Compatible_With_Bettbox\b[^\n]*\n\};/g;
+    const hits = out.match(anchor) || [];
+    if (hits.length !== 1) throw Error('Test delta anchor missing: loader exports');
+    out = out.replace(anchor, (m) => m.slice(0, -3) + ',\n  isIpAddress,\n  defaultDNS,\n  proxyServerDNS\n};');
+    if (!out.includes('  isIpAddress,')) throw Error('Test delta not applied: loader exports');
   }
 
   if (file === 'Test/run-tests.js' && !out.includes("require('./fork/assertions')")) {
@@ -335,9 +337,11 @@ function applyTestDeltas(file, source) {
     const quickFlag = "const shouldRunQuickJS = runAll || ARGS.has('--quickjs');";
     if (!out.includes(quickFlag)) throw Error('Test delta anchor missing: run-tests shouldRunQuickJS');
     out = out.replace(quickFlag, "const shouldRunES2020 = runAll || ARGS.has('--es2020');\n" + quickFlag);
-    const callAnchor = '      runIntegrationTests(h, api, fx, loadScript, script.file);';
-    if (!out.includes(callAnchor)) throw Error('Test delta anchor missing: run-tests integration call');
-    out = out.replace(callAnchor, callAnchor + '\n      runForkChecks(h, api);');
+    // 上游第 5 个参数曾为 script.file，现为 script；只锚定调用本身，在其后追加本仓库守护断言
+    const callAnchor = /\n( +)runIntegrationTests\(h, api, fx, loadScript, [^)\n]*\);/g;
+    const callHits = out.match(callAnchor) || [];
+    if (callHits.length !== 1) throw Error('Test delta anchor missing: run-tests integration call');
+    out = out.replace(callAnchor, (m, indent) => m + '\n' + indent + 'runForkChecks(h, api);');
     const quickSection = '  // QuickJS 引擎兼容性验证';
     if (!out.includes(quickSection)) throw Error('Test delta anchor missing: run-tests quickjs section');
     out = out.replace(quickSection, ES2020_SECTION + quickSection);
@@ -390,6 +394,35 @@ function applyTestDeltas(file, source) {
     if (!out.includes(anchor)) throw Error('Test delta anchor missing: mixed nameserver DNS pool assertion');
     out = out.replace(anchor, () => FORK_MIXED_POOL_NS_ASSERTION);
     if (!out.includes('forkMixedPoolFallbackNs')) throw Error('Test delta not applied: mixed nameserver assertion');
+  }
+
+  // 上游测试名单含 Concord 脚本，本仓库只构建 mihomo 套件（见 files），按 files 过滤名单；
+  // 上游名单缺任一本仓库脚本时直接抛错，避免测试悄悄漏掉被发布的脚本。
+  if (file === 'Test/lib/scripts.js' && !out.includes('FORK_SCRIPT_FILES')) {
+    const declAnchor = '\nconst SCRIPTS = [\n';
+    if (out.split(declAnchor).length !== 2) throw Error('Test delta anchor missing: scripts list');
+    const declAt = out.indexOf(declAnchor);
+    const closeAt = out.indexOf('\n];\n', declAt);
+    if (closeAt < 0) throw Error('Test delta anchor missing: scripts list end');
+    for (const f of files) {
+      if (!out.slice(declAt, closeAt).includes("file: '" + f + "',")) {
+        throw Error('Test delta anchor missing: scripts list lacks ' + f);
+      }
+    }
+    const filter = [
+      '',
+      '// 本仓库只构建并发布 mihomo 套件，测试名单按本仓库实际产物过滤（同步工具叠加）',
+      'const FORK_SCRIPT_FILES = new Set([' + files.map((f) => "'" + f + "'").join(', ') + ']);',
+      'const SCRIPTS = UPSTREAM_SCRIPTS.filter((s) => FORK_SCRIPT_FILES.has(s.file));',
+      '',
+    ].join('\n');
+    out =
+      out.slice(0, declAt) +
+      '\nconst UPSTREAM_SCRIPTS = [\n' +
+      out.slice(declAt + declAnchor.length, closeAt + 4) +
+      filter +
+      out.slice(closeAt + 4);
+    if (!out.includes('UPSTREAM_SCRIPTS.filter')) throw Error('Test delta not applied: scripts list');
   }
 
   if (file === 'Test/README.md' && !out.includes('## 本仓库相对上游的差异')) {

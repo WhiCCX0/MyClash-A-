@@ -477,10 +477,51 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   assert.ok(patchedLoader.includes('defaultDNS') && patchedLoader.includes('proxyServerDNS'));
   assert.ok(!patchedLoader.includes('\r'), '换行应归一为 LF');
   assert.equal(applyTestDeltas('Test/lib/loader.js', patchedLoader), patchedLoader, '重复应用应幂等');
+  // 上游 concord 版把 Bettbox 导出改成 typeof 守卫（含行内注释），整行应原样保留并在其后追加
+  const guardedLine =
+    "  Compatible_With_Bettbox: typeof Compatible_With_Bettbox === 'undefined' ? null : Compatible_With_Bettbox";
+  const guardedSrc =
+    'module.exports = {\n  ruleOptionsEnable,\n  // concord 版已移除 Bettbox 适配\n' +
+    guardedLine +
+    '\n};\nif (x) {\n}';
+  const patchedGuarded = applyTestDeltas('Test/lib/loader.js', guardedSrc);
+  assert.ok(
+    patchedGuarded.includes(guardedLine + ',\n  isIpAddress,\n  defaultDNS,\n  proxyServerDNS\n};'),
+    'typeof 守卫写法也应补齐本仓库导出',
+  );
+  assert.equal(applyTestDeltas('Test/lib/loader.js', patchedGuarded), patchedGuarded, '守卫写法重复应用应幂等');
   assert.throws(() => applyTestDeltas('Test/lib/loader.js', 'module.exports = {};'), /anchor missing/);
   assert.throws(() => applyTestDeltas('Test/run-tests.js', "'use strict';"), /anchor missing/);
   assert.throws(() => applyTestDeltas('Test/suites/integration.js', 'x'), /anchor missing/);
   assert.throws(() => applyTestDeltas('Test/lib/harness.js', '   '), /Invalid upstream test file/);
+  // 上游测试名单含 Concord 脚本：按本仓库构建产物过滤，缺本仓库脚本时抛错
+  const scriptsSrc = [
+    "'use strict';",
+    'const SCRIPTS = [',
+    "  { file: 'Script/Script.js', suites: ['node'] },",
+    "  { file: 'Script/mihomoScript.js', suites: ['node'] },",
+    "  { file: 'Script/concordScript.js', suites: ['node'] },",
+    '];',
+    'module.exports = { SCRIPTS };',
+    '',
+  ].join('\n');
+  const patchedScripts = applyTestDeltas('Test/lib/scripts.js', scriptsSrc);
+  const scriptsMod = { exports: {} };
+  new Function('module', patchedScripts)(scriptsMod);
+  assert.deepEqual(
+    scriptsMod.exports.SCRIPTS.map((s) => s.file).sort(),
+    ['Script/Script.js', 'Script/mihomoScript.js'],
+    'scripts 名单应只保留本仓库构建的脚本',
+  );
+  assert.equal(applyTestDeltas('Test/lib/scripts.js', patchedScripts), patchedScripts, 'scripts 过滤应幂等');
+  assert.throws(
+    () =>
+      applyTestDeltas(
+        'Test/lib/scripts.js',
+        scriptsSrc.replace("  { file: 'Script/Script.js', suites: ['node'] },\n", ''),
+      ),
+    /lacks Script\/Script\.js/,
+  );
   const readme = applyTestDeltas('Test/README.md', '# T\n');
   assert.ok(readme.includes('## 本仓库相对上游的差异'), 'README 应追加差异说明');
   assert.equal(applyTestDeltas('Test/README.md', readme), readme, 'README 追加应幂等');
