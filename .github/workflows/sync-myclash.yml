@@ -147,3 +147,55 @@ jobs:
           rm -rf verified
           echo 'Failed to publish verified generated files after 3 attempts' >&2
           exit 1
+
+  # 定时 / 手动 / main 推送触发的同步失败时，在仓库开一个 issue（已有未关闭的同名 issue 则追加评论）；
+  # 之后一次成功会自动关闭它。只有这个 job 有 issues 写权限。
+  report:
+    if: >-
+      always() &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' ||
+       github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'push')
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ISSUE_TITLE: 每日同步失败（MyClash 上游 + Claude/Gemini 路由）
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open or update failure issue
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: |
+          set -euo pipefail
+          if [ "$(gh api "repos/${GH_REPO}" --jq .has_issues)" != "true" ]; then
+            echo "::warning::仓库未开启 Issues，无法开失败提醒 issue（Settings → General → Features → Issues）"
+            exit 0
+          fi
+          body="同步工作流运行失败，脚本未发布新版本（仍保留上次成功的版本）。
+          - 运行记录：${RUN_URL}
+          - build：${{ needs.build.result }}，publish：${{ needs.publish.result }}
+          - 常见原因：上游改了测试或脚本结构，tools/sync-upstream.cjs 的锚点对不上。"
+          number="$(gh issue list --state open --limit 200 --json number,title \
+            --jq "map(select(.title == env.ISSUE_TITLE)) | first | .number // empty")"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$ISSUE_TITLE" --body "$body"
+          fi
+      - name: Close failure issue after a successful run
+        if: needs.build.result == 'success' && needs.publish.result == 'success'
+        run: |
+          set -euo pipefail
+          if [ "$(gh api "repos/${GH_REPO}" --jq .has_issues)" != "true" ]; then
+            exit 0
+          fi
+          numbers="$(gh issue list --state open --limit 200 --json number,title \
+            --jq '.[] | select(.title == env.ISSUE_TITLE) | .number')"
+          for number in $numbers; do
+            gh issue close "$number" --comment "同步已恢复正常：${RUN_URL}"
+          done
