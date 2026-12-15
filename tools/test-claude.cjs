@@ -165,7 +165,9 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   assert.ok(!g.proxies.includes('自动选择'));
   assert.equal(cfg.rules.length, new Set(cfg.rules).size, file + ': duplicate rules emitted');
   const taiwanNames = new Set(['🇹🇼 台湾 01', '🇹🇼 TW 02']);
-  const taiwanGroupNames = ['台湾', '台湾-自动选择'];
+  // 台湾-自动选择（url-test）不进入 Claude 候选，避免出口 IP 随测速切换
+  const taiwanGroupNames = ['台湾'];
+  assert.ok(!g.proxies.includes('台湾-自动选择'), file + ': Claude selector must not offer 台湾-自动选择');
   const expectedTaiwan = ['REJECT', ...taiwanNames, ...taiwanGroupNames];
   const allowedTaiwan = new Set(expectedTaiwan);
   assert.ok(
@@ -334,6 +336,17 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     assert.ok(
       cfg.rules.indexOf(rule) < cfg.rules.indexOf('PROCESS-NAME,claude.exe,Claude固定出口'),
       file + ': inbound IP route should precede process fallback',
+    );
+  }
+  // LAN/private destinations must go DIRECT before the claude.exe process fallback (and Gemini IN-USER),
+  // otherwise intranet traffic from those processes is sent to Claude固定出口 or rejected.
+  const processAt = cfg.rules.indexOf('PROCESS-NAME,claude.exe,Claude固定出口');
+  for (const rule of ['RULE-SET,private,DIRECT', 'RULE-SET,private_ip,DIRECT,no-resolve']) {
+    assert.equal(cfg.rules.filter((entry) => entry === rule).length, 1, file + ': missing or duplicate ' + rule);
+    assert.ok(cfg.rules.indexOf(rule) < processAt, file + ': LAN direct must precede process fallback ' + rule);
+    assert.ok(
+      cfg.rules.indexOf(rule) > cfg.rules.indexOf('DOMAIN-SUFFIX,anthropic.com,Claude固定出口'),
+      file + ': LAN direct must not precede Claude domain rules ' + rule,
     );
   }
   for (const outbound of ['160.79.104.0/21', '153.61.208.0/20']) {

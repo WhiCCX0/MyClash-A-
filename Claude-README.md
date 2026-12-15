@@ -1,11 +1,11 @@
 # Claude 固定出口与每日上游同步
-- 原始上游：AIsouler/MyClash；每日 03:23 UTC 更新，两份脚本使用同一 MyClash 上游 SHA，同时获取最新 Anthropic 域名清单；不认识的域名条目格式会让构建失败而非静默跳过。两份 `Config/*.yaml` 模板同源同步（原样跟随上游，只统一换行，不含 Claude 补丁）。
+- 原始上游：AIsouler/MyClash；计划每日 03:23 UTC 更新（GitHub 定时常有延迟），两份脚本使用同一 MyClash 上游 SHA，同时获取最新 Anthropic 域名清单；不认识的域名条目格式会让构建失败而非静默跳过。两份 `Config/*.yaml` 模板同源同步（原样跟随上游，只统一换行，不含 Claude 补丁）。
 - 全量 Raw：https://raw.githubusercontent.com/WhiCCX0/MyClash-A-/main/Script/mihomoScript.js
 - 精简 Raw：https://raw.githubusercontent.com/WhiCCX0/MyClash-A-/main/Script/Script.js
 - `ab.chatgpt.com` 和 `oaistatsig.com` → 全局 `REJECT`（在 `tools/claude-route.cjs` 的 `BLOCK` 中维护，自动注入全量版/精简版；`DOMAIN-SUFFIX` 对应规则集 `+.域名`，匹配该域名及子域名，**不阻断整个 `chatgpt.com`**）。
 - Sentry 与 `datadoghq.eu` → REJECT；**Datadog 的 `http-intake.logs.us5.datadoghq.com` 和 `browser-intake-us5-datadoghq.com` → 精确 REJECT**；其余 `datadoghq.com` 域名仍由 `DOMAIN-SUFFIX` 进入 `Claude固定出口`。这是共享监控服务，可能影响其他软件的日志流量。
 - `anthropic.com`、`claude.ai`、`claudeusercontent.com` 同样使用 `DOMAIN-SUFFIX`，包括 `api.anthropic.com`、`downloads.claude.ai`、`bridge.claudeusercontent.com`。
-- Claude / Anthropic：每天从 `v2fly/domain-list-community/data/anthropic` 拉取全量域名，生成显式规则；另使用 MetaCubeX 的 `anthropic.mrs`（24 小时刷新）补充新域名。**两层规则都排在原版 AI 分组之前**。
+- Claude / Anthropic：每天从 `v2fly/domain-list-community/data/anthropic` 拉取全量域名，生成显式规则；另使用 appshubcc/bett-rules 的 `anthropic.mrs`（与上游 `ruleSetBaseUrl` 同源，24 小时刷新）补充新域名。**两层规则都排在原版 AI 分组之前**。
 - 上游 `category-ai-!cn` 数据集仍包含 Anthropic，但由于优先命中 Claude 规则，实际流量不会再按普通 AI 分流。对完全未知、尚未收录的域名无法保证。
 - Sift、GrowthBook → Claude固定出口。
 - 增加 `DOMAIN,anthropic-com.ghost.io` 专属第三方主机；保留 `anthropic.auth0.com` 和 CDN 规则。
@@ -16,7 +16,8 @@
 - 不整域劫持 `storage.googleapis.com`、`raw.githubusercontent.com`、`statsigapi.net`、`intercom.io`、`challenges.cloudflare.com`、`hcaptcha.com` 等共享域名，以免影响其他应用；两条精确 Intercom 主机规则是明确例外。`r.stripe.com`、`fcmtoken.googleapis.com`、`34.8.0.0/16` 和原有 Sentry REJECT 均不改动。
 - Claude 的 **入站（用户连接 Anthropic 服务的目标）IPv4** 使用 `160.79.104.0/23`、`153.61.224.0/22` 两条 `IP-CIDR,…,Claude固定出口,no-resolve` 规则；官方另列的 **出站（Anthropic 主动请求外部服务的来源）IPv4** `160.79.104.0/21`、`153.61.208.0/20` 不应被误用作客户端目标 IP 兜底。完整清单：https://platform.claude.com/docs/en/api/ip-addresses。该 IP 列表在 Fork 中静态维护，官方有增减时需复核；域名列表每日自动更新。
 - 路由不能保证隐藏真实位置或账号不被风控；实际效果必须查连接日志及所选出口。
-- Claude固定出口只列出识别到的台湾具体节点、`台湾` 和 `台湾-自动选择`；默认 `REJECT`，无台湾节点时只有 `REJECT`。`台湾-自动选择` 使用 `url-test`，可能更换所选台湾出口；需要固定节点请直接选择一个台湾具体节点。
+- Claude固定出口只列出识别到的台湾具体节点和 `台湾` 地区组，**不提供 `台湾-自动选择`**（`url-test` 会随测速更换出口 IP）；默认 `REJECT`，无台湾节点时只有 `REJECT`。上游自 2026-12-15 起 `台湾` 地区组默认选 `台湾-自动选择`，选它等于间接自动切换；需要固定出口请直接选择一个台湾具体节点。
+- 局域网 / 内网目标（上游 `private`、`private_ip` 规则集）排在 `PROCESS-NAME,claude.exe` 之前直连，Claude Code 访问 NAS、内网服务不会被送进 Claude固定出口 或被拒。
 - 不生成 `fallback` / `故障转移` 节点组，其他地区分组沿用原版手动选择与自动选择。若希望硬固定节点，可在 claude-route.json 中填写 MyClash 标准化后的台湾节点全名；节点消失或非台湾节点会拒绝连接，不自动切换到其他地区。
 - 固定节点名不代表固定公网 IP，也不能保证完全没有代理绕过，更无法保证不会被封号。
 - Fork 仓库需要在 Actions 中允许工作流执行，并配置 Actions 工作流读写仓库权限。首次执行可手动 Run workflow。

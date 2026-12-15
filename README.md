@@ -9,7 +9,7 @@
 
 | 修改项目                                                              | 本 Fork 行为                                                                                                                                                                                                                                                                                  |
 | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Claude / Anthropic 完整域名分流**                                   | 每日读取 [domain-list-community 的 Anthropic 域名清单](https://github.com/v2fly/domain-list-community/blob/master/data/anthropic)，生成逐域名优先规则；并加载 [MetaCubeX 的 `anthropic.mrs`](https://github.com/MetaCubeX/meta-rules-dat/tree/meta) 自动更新规则集，均指向 **Claude固定出口** |
+| **Claude / Anthropic 完整域名分流**                                   | 每日读取 [domain-list-community 的 Anthropic 域名清单](https://github.com/v2fly/domain-list-community/blob/master/data/anthropic)，生成逐域名优先规则；并加载 [appshubcc/bett-rules 的 `anthropic.mrs`](https://github.com/appshubcc/bett-rules/tree/meta)（与上游脚本的 `ruleSetBaseUrl` 同源）自动更新规则集，均指向 **Claude固定出口** |
 | **Claude Code Windows 进程兜底**                                      | 新增 `PROCESS-NAME,claude.exe,Claude固定出口`，仅在 Mihomo 能识别程序来源时生效；用于捕获 CLI 访问尚未列入域名库的目标，**不会覆盖独立子进程或网页浏览器**                                                                                                                                    |
 | **Anthropic 专属第三方主机**                                          | 增加精确规则 `anthropic-com.ghost.io`；认证主机 `anthropic.auth0.com` 和 Claude CDN 专属主机继续保留                                                                                                                                                                                          |
 | **Claude 网页第三方候选端点（精确匹配）**                             | `api-iam.intercom.io`、`nexus-websocket-a.intercom.io` → `Claude固定出口`；不劫持整个 `intercom.io`                                                                                                                                                                                           |
@@ -21,13 +21,13 @@
 | OpenAI 指定遥测域名（`ab.chatgpt.com`、`oaistatsig.com`）             | `DOMAIN-SUFFIX,…,REJECT`；阻断本域名及子域名，不扩大至整个 `chatgpt.com`                                                                                                                                                                                                                      |
 | Bilibili 指定 PCDN/域名                                               | `DOMAIN-WILDCARD,*pcdn*.biliapi.net,REJECT`，以及 `mcdn.bilivideo.cn`、`mcdn.bilivideo.com`、`szbdyd.com`、`mountaintoys.cn` 的 `DOMAIN-SUFFIX` 拦截；不阻断整个 `biliapi.net` 或 `bilivideo.com`                                                                                             |
 | 抖音相关候选域名（按用户要求）                                        | `DOMAIN-SUFFIX,xycdn.com,REJECT`（通用 PCDN 黑名单也收录，可能承载正常流量）；`DOMAIN,pull-hs-f5-hot.flive.douyincdn.com,REJECT`（仅精确主机，属于直播拉流地址，**可能导致部分直播无法加载**）；不阻断整个 `douyincdn.com`、`douyinvod.com`                                                   |
-| Claude 节点选择                                                       | **只显示台湾节点及 `台湾`、`台湾-自动选择` 组**；默认 `REJECT`；没有台湾节点则保持拒绝连接，不回退到其他地区                                                                                                                                                                                  |
-| 每日自动同步                                                          | GitHub Actions 每天 **03:23 UTC（北京时间 11:23）** 检查上游，基于同一上游提交重建全量版与精简版，并同步两份 `Config/*.yaml` 模板与 `Test/` 测试套件（本仓库独有断言见 `Test/fork/`）                                                                                                         |
-| 构建失败                                                              | 不发布新脚本，保留上次成功版本                                                                                                                                                                                                                                                                |
+| Claude 节点选择                                                       | **只显示台湾节点及 `台湾` 组**（不提供 `台湾-自动选择`，避免出口 IP 随测速切换）；默认 `REJECT`；没有台湾节点则保持拒绝连接，不回退到其他地区                                                                                                                                                 |
+| 每日自动同步                                                          | GitHub Actions 计划每天 **03:23 UTC（北京时间 11:23）** 检查上游（GitHub 定时任务常有延迟，2026-12 实际多在北京时间凌晨 2–4 点运行），基于同一上游提交重建全量版与精简版，并同步两份 `Config/*.yaml` 模板与 `Test/` 测试套件（本仓库独有断言见 `Test/fork/`）                                                                                                         |
+| 构建失败                                                              | 不发布新脚本，保留上次成功版本；仓库开启 Issues 时自动开一个「每日同步失败」issue，之后同步成功会自动关闭                                                                                                                                                                                      |
 | 其他 MyClash 功能                                                     | 保留上游 JS 的主要实现和 Bettbox 开关；仅在生成的最终配置中叠加 Claude 规则                                                                                                                                                                                                                   |
+| **局域网地址优先直连**                                                | 在 `PROCESS-NAME,claude.exe` 与 Gemini 的 `IN-USER` / 进程规则之前，先放上游已有的 `RULE-SET,private,DIRECT` 和 `RULE-SET,private_ip,DIRECT,no-resolve`，让 Claude Code 与 Gemini 后端访问 NAS、内网服务时直连，而不是被送去 `Claude固定出口` / `Gemini Web` 或被拒                          |
 | **混合私有 + 公共 DNS 兜底**                                          | 订阅节点解析池（`proxy-server-nameserver`，为空时退看 `nameserver`）混配「限定作用域私有 DoH + 公共 DNS」时，未被 policy 覆盖的节点域名会追加脚本固定的 `proxyServerDNS` 公共兜底；纯私有 DNS 与「本地监听 + 私有 DNS」场景保持纯私有 DNS                                                     |
 
-> [!NOTE]
 > [!IMPORTANT]
 > **规则覆盖范围与风险说明（2026-10-29 联网核查）**
 >
@@ -56,7 +56,7 @@
 
 **使用步骤：** 在 Bettbox 中复制原配置用于测试 → 将其中一条 Raw 链接作为**唯一**覆写脚本 → 应用配置 → 在 `Claude固定出口` 组选择**台湾具体节点**（不要选择共享的 `台湾` 地区组）→ 检查连接日志。不要同时启用上游 MyClash 或 one-exit 作为第二份覆写。
 
-**地区分组保持上游原样：不会创建任何 `fallback`／`故障转移` 组。** `台湾-自动选择` 是 `url-test`，可能在台湾节点间自动切换，若需要稳定使用某一节点，应选具体台湾节点。
+**地区分组保持上游原样：不会创建任何 `fallback`／`故障转移` 组。** 上游自 2026-12-15 起把各地区组的默认选择改为 `地区-自动选择`（`url-test`，可能在节点间自动切换）；`Claude固定出口` 已不再提供 `台湾-自动选择`，但若选了共享的 `台湾` 地区组，仍会跟随它的自动选择。需要稳定出口时，请直接选具体台湾节点。
 
 若要在构建时强制绑定一个具体节点，可编辑 [`claude-route.json`](./claude-route.json) 的 `node_name`（填写**MyClash 标准化后的台湾具体节点全名**；非台湾节点会被拒绝）；该节点不再存在时，构建出的组仅保留 `REJECT`，不会回退直连。留空表示在 Bettbox 内手动选择。
 

@@ -2049,7 +2049,8 @@ function addClaudeRoute(config, pinnedNode, anthropicRules) {
   // Unlike a name-only filter, this is consistent with normalized custom proxies.
   const taiwanNodes = [...names].filter((name) => getMatchedRegions(name).some((region) => region.name === '台湾'));
   const taiwanSet = new Set(taiwanNodes);
-  const candidateTaiwanGroups = ['台湾', '台湾-自动选择'];
+  // 不提供 台湾-自动选择：url-test 会随测速切换出口 IP，Claude 需要稳定出口。
+  const candidateTaiwanGroups = ['台湾'];
   const taiwanGroups = candidateTaiwanGroups.filter((name) => groupNames.has(name) && taiwanNodes.length > 0);
   const available = Boolean(pinnedNode && taiwanSet.has(pinnedNode));
   const choices = pinnedNode
@@ -2070,12 +2071,23 @@ function addClaudeRoute(config, pinnedNode, anthropicRules) {
   });
   const global = groups.find((g) => g && g.name === 'GLOBAL');
   if (global && Array.isArray(global.proxies) && !global.proxies.includes(groupName)) global.proxies.push(groupName);
+  // LAN/private destinations go DIRECT before the process and IN-USER catch-alls, so claude.exe and the
+  // Gemini backends can still reach NAS / intranet services. Reuses upstream's own private rule-sets
+  // (no extra download); a rule is only emitted when its provider exists.
+  const providers = config['rule-providers'];
+  const lanDirect = [];
+  if (providers.private) lanDirect.push('RULE-SET,private,DIRECT');
+  if (providers.private_ip) lanDirect.push('RULE-SET,private_ip,DIRECT,no-resolve');
+  const routeTargets = ROUTE.filter((rule) => !rule.startsWith('PROCESS-'));
+  const routeProcesses = ROUTE.filter((rule) => rule.startsWith('PROCESS-'));
   // Deduplicate identical rules while preserving first-seen priority order.
   const mergedRules = [
     ...BLOCK,
     ...anthropicRules,
     'RULE-SET,' + PROVIDER + ',Claude固定出口',
-    ...ROUTE,
+    ...routeTargets,
+    ...lanDirect,
+    ...routeProcesses,
     ...config['rules'],
   ];
   config['rules'] = [...new Set(mergedRules)];
