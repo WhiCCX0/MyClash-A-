@@ -2415,7 +2415,8 @@ function addClaudeRoute(config, pinnedNode, anthropicRules) {
   // Unlike a name-only filter, this is consistent with normalized custom proxies.
   const taiwanNodes = [...names].filter((name) => getMatchedRegions(name).some((region) => region.name === '台湾'));
   const taiwanSet = new Set(taiwanNodes);
-  const candidateTaiwanGroups = ['台湾', '台湾-自动选择'];
+  // 不提供 台湾-自动选择：url-test 会随测速切换出口 IP，Claude 需要稳定出口。
+  const candidateTaiwanGroups = ['台湾'];
   const taiwanGroups = candidateTaiwanGroups.filter((name) => groupNames.has(name) && taiwanNodes.length > 0);
   const available = Boolean(pinnedNode && taiwanSet.has(pinnedNode));
   const choices = pinnedNode

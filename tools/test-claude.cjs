@@ -165,7 +165,9 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   assert.ok(!g.proxies.includes('自动选择'));
   assert.equal(cfg.rules.length, new Set(cfg.rules).size, file + ': duplicate rules emitted');
   const taiwanNames = new Set(['🇹🇼 台湾 01', '🇹🇼 TW 02']);
-  const taiwanGroupNames = ['台湾', '台湾-自动选择'];
+  // 台湾-自动选择（url-test）不进入 Claude 候选，避免出口 IP 随测速切换
+  const taiwanGroupNames = ['台湾'];
+  assert.ok(!g.proxies.includes('台湾-自动选择'), file + ': Claude selector must not offer 台湾-自动选择');
   const expectedTaiwan = ['REJECT', ...taiwanNames, ...taiwanGroupNames];
   const allowedTaiwan = new Set(expectedTaiwan);
   assert.ok(
