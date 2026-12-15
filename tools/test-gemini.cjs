@@ -185,6 +185,10 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     );
     for (const rule of ['RULE-SET,google,Google', 'RULE-SET,ai,AI'])
       if (rules.includes(rule)) assert.ok(rules.indexOf(rule) > at + expectedGeminiRules.length);
+    // LAN/private destinations stay DIRECT for the Gemini backends' inbound users too
+    for (const rule of ['RULE-SET,private,DIRECT', 'RULE-SET,private_ip,DIRECT,no-resolve']) {
+      assert.ok(rules.includes(rule) && rules.indexOf(rule) < at, rule + ' must precede Gemini IN-USER');
+    }
   });
   check(file + '/process regex accepts Windows/POSIX and case-insensitive backends only', () => {
     const lines = cfg.rules.filter((r) => r.startsWith('PROCESS-PATH-REGEX,') && r.endsWith(',Gemini Web'));

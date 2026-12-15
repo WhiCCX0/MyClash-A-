@@ -336,6 +336,17 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
       file + ': inbound IP route should precede process fallback',
     );
   }
+  // LAN/private destinations must go DIRECT before the claude.exe process fallback (and Gemini IN-USER),
+  // otherwise intranet traffic from those processes is sent to Claude固定出口 or rejected.
+  const processAt = cfg.rules.indexOf('PROCESS-NAME,claude.exe,Claude固定出口');
+  for (const rule of ['RULE-SET,private,DIRECT', 'RULE-SET,private_ip,DIRECT,no-resolve']) {
+    assert.equal(cfg.rules.filter((entry) => entry === rule).length, 1, file + ': missing or duplicate ' + rule);
+    assert.ok(cfg.rules.indexOf(rule) < processAt, file + ': LAN direct must precede process fallback ' + rule);
+    assert.ok(
+      cfg.rules.indexOf(rule) > cfg.rules.indexOf('DOMAIN-SUFFIX,anthropic.com,Claude固定出口'),
+      file + ': LAN direct must not precede Claude domain rules ' + rule,
+    );
+  }
   for (const outbound of ['160.79.104.0/21', '153.61.208.0/20']) {
     assert.ok(
       !cfg.rules.includes('IP-CIDR,' + outbound + ',Claude固定出口,no-resolve'),
