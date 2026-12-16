@@ -7,7 +7,7 @@
 
 - **这些文件是自动生成的，不要手改**：`Script/Script.js`、`Script/mihomoScript.js`、`Config/*.yaml`、`Test/` 下除 `Test/package*.json`、`Test/lib/es2020-check.js`、`Test/fork/` 以外的文件。每天由 `.github/workflows/sync-myclash.yml` 调 `tools/sync-upstream.cjs` 按上游同一提交重新生成，手改会在下次同步被覆盖。
 - **要改本仓库的定制，改这里**：Claude 分流与全局拦截表 → `tools/claude-route.cjs`（`BLOCK` / `ROUTE` / `addClaudeRoute`）；Gemini Web → `tools/gemini-route.cjs`；HY2 组 → `tools/hy2-group.cjs`；对上游源码的加固与测试文件差异 → `tools/sync-upstream.cjs`；可调参数 → `claude-route.json`、`gemini-route.json`。改完后重新生成两份脚本一起提交（或推到 main 让同步工作流重建）。
-- **改完必跑**：`node tools/test-claude.cjs`、`node tools/test-gemini.cjs`、`npm ci --prefix Test && node Test/run-tests.js`（含 ES2020 与 QuickJS 检查），以及 CI 里的 `prettier@3.10.1 --check`。
+- **改完必跑**：`node tools/test-claude.cjs`、`node tools/test-gemini.cjs`、`npm ci --prefix Test && node Test/run-tests.js`（含 ES2020 与 QuickJS 检查），以及 CI 里的 prettier 格式检查（版本锁在 `Test/package.json`，装好后用 `Test/node_modules/.bin/prettier --check`）。
 - **同步失败的常见原因**：上游改了脚本或测试结构，`tools/sync-upstream.cjs` 里的锚点对不上就会整次失败、不发布（这是有意的，不要改成静默跳过）；修锚点即可。
 - **下文的图标章节**是从上游 AGENT.md 带来的副本，图标本身由上游维护，脚本引用的是上游 CDN（以生成脚本里的 `iconBaseUrl` 为准）；图标相关以 [上游 AGENT.md](https://github.com/AIsouler/MyClash/blob/main/AGENT.md) 为准，本节以外的数字与链接可能已落后上游。
 
