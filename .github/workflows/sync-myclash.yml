@@ -12,14 +12,6 @@ on:
       - 'gemini-route.json'
       - 'claude-route.json'
       - '.github/workflows/sync-myclash.yml'
-  pull_request:
-    paths:
-      - 'tools/**'
-      - 'Test/**'
-      - 'Config/**'
-      - 'gemini-route.json'
-      - 'claude-route.json'
-      - '.github/workflows/sync-myclash.yml'
 
 concurrency:
   group: myclash-sync-${{ github.workflow }}-${{ github.ref }}
