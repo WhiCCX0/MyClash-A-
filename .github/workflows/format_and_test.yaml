@@ -39,12 +39,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '24'
           cache: npm
@@ -55,7 +55,7 @@ jobs:
 
       - name: Check formatting without changing repository files
         run: |
-          git ls-files -z '*.js' '*.cjs' '*.json' '*.yml' '*.yaml' | xargs -0 -r npx --yes prettier@3.10.1 --check
+          git ls-files -z '*.js' '*.cjs' '*.json' '*.yml' '*.yaml' | xargs -0 -r Test/node_modules/.bin/prettier --check
 
       - name: Run full test suites
         run: |
