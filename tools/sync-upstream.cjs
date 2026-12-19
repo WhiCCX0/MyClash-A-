@@ -35,8 +35,9 @@ const FORK_README_NOTE = `
 - 同步时叠加的差异（由同步工具用 marker 守卫）：
   - \`run-tests.js\`：接入 ES2020 检查与本仓库守护断言。
   - \`lib/scripts.js\`：测试名单只保留本仓库构建的 \`Script/Script.js\` 与 \`Script/mihomoScript.js\`（上游 Concord 脚本不同步）。
-  - \`lib/loader.js\`：额外导出 \`isIpAddress\` / \`defaultDNS\` / \`proxyServerDNS\`。
-  - \`suites/integration.js\`：极简模式策略组断言剔除本仓库注入的 \`Claude固定出口\` / \`Gemini Web\`。
+  - \`lib/loader.js\`：额外导出 \`defaultDns\` / \`proxyServerDns\`（上游未导出 \`isIpAddress\` 时一并补上）。
+  - \`suites/integration.js\`：极简模式策略组断言剔除本仓库注入的 \`Claude固定出口\` / \`Gemini Web\`；
+    混合私有 + 公共 DNS 池（含 dns_test 场景三）的期望值按本仓库公共兜底改写。
 `;
 const RESERVED_NODE_NAMES = ['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE', 'GLOBAL', '直连'];
 
@@ -93,6 +94,12 @@ const HARDENED_SIMPLIFY_MARKER =
   "const twoLevelTld = /^(?:co|com|net|org|gov|edu|ac|ne|or)\\.[a-z]{2}$/.test(parts.slice(-2).join('.'));";
 const HARDENED_NODE_DNS_MARKER =
   'const fallbackNodeDns = hasPublicProxyDns ? [...new Set([...privateDNS, ...proxyServerDNS])] : privateDNS;';
+// 上游 2026-12-18/19 重构后（privateDns / proxyServerDns / toNonEmptyList / isLocalListenTarget 命名）的同一加固。
+const HARDENED_NODE_DNS_MARKER_V2 =
+  'const fallbackNodeDns = hasPublicProxyDns ? [...new Set([...privateDns, ...proxyServerDns])] : privateDns;';
+// 上游 2026-12-18 起自带严格的 isIpAddress（IPv4 每段 0-255、IPv6 完整校验），无需再替换。
+const UPSTREAM_STRICT_IS_IP_MARKER =
+  'return octets.length === 4 && octets.every((octet) => /^(?:0|[1-9]\\d{0,2})$/.test(octet) && Number(octet) <= 255);';
 
 // Harden upstream helper edge cases (strict IPv4/IPv6 check, 2-level public suffix DNS policy,
 // mixed private/public node DNS pool keeps a public fallback).
@@ -117,7 +124,8 @@ function hardenUpstreamSource(source) {
     "  return host.includes(':') && /^[0-9a-fA-F:.%]+$/.test(host);",
     '}',
   ].join('\n');
-  if (!out.includes(HARDENED_IS_IP_MARKER)) {
+  // 上游已改为严格校验时直接沿用上游实现（比本仓库旧加固更严格）。
+  if (!out.includes(HARDENED_IS_IP_MARKER) && !out.includes(UPSTREAM_STRICT_IS_IP_MARKER)) {
     if (!out.includes(oldIsIp)) throw Error('Upstream anchor missing: isIpAddress');
     out = out.replace(oldIsIp, () => newIsIp);
     if (!out.includes(HARDENED_IS_IP_MARKER)) throw Error('Hardening not applied: isIpAddress');
@@ -187,10 +195,41 @@ function hardenUpstreamSource(source) {
     '    }',
     '  }',
   ].join('\n');
-  if (!out.includes(HARDENED_NODE_DNS_MARKER)) {
-    if (!out.includes(oldNodeDns)) throw Error('Upstream anchor missing: node DNS fallback block');
-    out = out.replace(oldNodeDns, () => newNodeDns);
-    if (!out.includes(HARDENED_NODE_DNS_MARKER)) throw Error('Hardening not applied: node DNS fallback block');
+  // 上游 2026-12-18/19 重构后的同一代码块：变量改名为 privateDns / proxyServerDns，
+  // 列表归一化改用 toNonEmptyList，本地监听判定改用 isLocalListenTarget(parseDnsAddress(..), listen)。
+  const oldNodeDnsV2 = oldNodeDns.split('privateDNS').join('privateDns');
+  const newNodeDnsV2 = [
+    '  if (privateDns.length > 0) {',
+    '    // 本仓库加固：原订阅的节点解析池混配「限定作用域私有 DoH + 公共 DNS」时，',
+    '    // 命中 policy 的节点域名不会回退到 proxy-server-nameserver，故补齐公共兜底 DNS。',
+    '    // psn 只由本地监听条目构成时，真实解析链是 listen → nameserver，故先剔除本地监听再回退 nameserver。',
+    '    const isLocalListenDns = (dns) => isLocalListenTarget(parseDnsAddress(dns), listen);',
+    '    const nonLocalPsn = proxyServerNameservers.filter((dns) => !isLocalListenDns(dns));',
+    '    const effectiveProxyDnsPool =',
+    "      nonLocalPsn.length > 0 ? nonLocalPsn : toNonEmptyList(originalDnsConfig['nameserver']);",
+    '    const hasPublicProxyDns = effectiveProxyDnsPool.some((dns) => {',
+    '      const normalized = stripDnsSuffix(dns);',
+    '      return normalized.length > 0 && !isLocalListenDns(normalized) && isCommonDns(normalized);',
+    '    });',
+    '    const fallbackNodeDns = hasPublicProxyDns ? [...new Set([...privateDns, ...proxyServerDns])] : privateDns;',
+    '    const coveredPatterns = Object.keys(nodeDomainPolicies);',
+    '    for (const domain of proxyDomains) {',
+    '      if (!coveredPatterns.some((pattern) => matchDomainPattern(pattern, domain))) {',
+    '        nodeDomainPolicies[domain] = fallbackNodeDns;',
+    '      }',
+    '    }',
+    '  }',
+  ].join('\n');
+  if (!out.includes(HARDENED_NODE_DNS_MARKER) && !out.includes(HARDENED_NODE_DNS_MARKER_V2)) {
+    if (out.includes(oldNodeDns)) {
+      out = out.replace(oldNodeDns, () => newNodeDns);
+      if (!out.includes(HARDENED_NODE_DNS_MARKER)) throw Error('Hardening not applied: node DNS fallback block');
+    } else if (out.includes(oldNodeDnsV2)) {
+      out = out.replace(oldNodeDnsV2, () => newNodeDnsV2);
+      if (!out.includes(HARDENED_NODE_DNS_MARKER_V2)) throw Error('Hardening not applied: node DNS fallback block');
+    } else {
+      throw Error('Upstream anchor missing: node DNS fallback block');
+    }
   }
 
   return out;
@@ -267,23 +306,23 @@ const FORK_MINIMAL_ASSERTION = `      // 本仓库注入了 Claude/Gemini 分流
       );`;
 
 // 本仓库加固（hardenUpstreamSource 第 3 项）：原订阅的节点解析池混配「限定作用域私有 DoH + 公共 DNS」时，
-// 未被 policy 覆盖的节点域名会补齐 proxyServerDNS 公共兜底。上游这两处断言按「纯私有 DNS」书写，
+// 未被 policy 覆盖的节点域名会补齐 proxyServerDns 公共兜底。上游这两处断言按「纯私有 DNS」书写，
 // 与本仓库行为冲突，这里按本仓库行为改写并保留原断言语图：
 // 订阅自带的公共 DNS 不进 policy、私有 DNS 不带 # 后缀、压缩与覆盖判定不变。
 const FORK_MIXED_POOL_PSN_ASSERTION = `    // 相同 DNS 的节点域名按后缀压缩为一条规则；两侧的私有 DNS 都参与，并统一剥离 # 后缀
     const policy = out.dns['proxy-server-nameserver-policy'];
-    // forkMixedPoolFallbackPsn：混合池下未被 policy 覆盖的节点域名补齐 proxyServerDNS 公共兜底
+    // forkMixedPoolFallbackPsn：混合池下未被 policy 覆盖的节点域名补齐 proxyServerDns 公共兜底
     h.assertDeep(policy['.example.com'], [
       'https://private.example-dns.com/dns-query',
       'https://private-proxy.example-dns.com/dns-query',
-      ...api.proxyServerDNS,
+      ...api.proxyServerDns,
     ]);
     h.assert(!('hk1.example.com' in policy), '压缩后不应保留冗余的精确子域规则');
-    // 订阅自带的公共 DNS 不进入 policy；公共兜底只来自本仓库固定的 proxyServerDNS
+    // 订阅自带的公共 DNS 不进入 policy；公共兜底只来自本仓库固定的 proxyServerDns
     const policyText = JSON.stringify(policy);
     h.assert(!policyText.includes('8.8.8.8'), 'nameserver 公共 DNS 应被过滤');
     h.assert(!policy['.example.com'].includes('223.5.5.5'), 'proxy-server-nameserver 公共 DNS 应被过滤');
-    const privateOnly = policy['.example.com'].filter((dns) => !api.proxyServerDNS.includes(dns));
+    const privateOnly = policy['.example.com'].filter((dns) => !api.proxyServerDns.includes(dns));
     h.assertDeep(privateOnly, [
       'https://private.example-dns.com/dns-query',
       'https://private-proxy.example-dns.com/dns-query',
@@ -292,12 +331,22 @@ const FORK_MIXED_POOL_PSN_ASSERTION = `    // 相同 DNS 的节点域名按后�
 
 const FORK_MIXED_POOL_NS_ASSERTION = `    const policy = api.main(cfg).dns['proxy-server-nameserver-policy'];
     // 两个私有 DoH 被保留（host 不含公共 DNS 关键字），展开写法的 IPv6 公共 DNS 被过滤
-    // forkMixedPoolFallbackNs：nameserver 混配私有 + 公共 DNS 时同样补齐 proxyServerDNS 公共兜底
+    // forkMixedPoolFallbackNs：nameserver 混配私有 + 公共 DNS 时同样补齐 proxyServerDns 公共兜底
     h.assertDeep(policy['.example.com'], [
       'https://private.example.org/alidns/dns-query',
       'https://private.example.org/dns-query?tag=doh.pub',
-      ...api.proxyServerDNS,
+      ...api.proxyServerDns,
     ]);`;
+
+// 上游 dns_test 场景三：psn 只有本地监听，真实解析链退到 nameserver，而 nameserver 混配公共 223.5.5.5 与私有 DoH。
+// 按本仓库加固第 3 项，改写后的节点域名会补齐 proxyServerDns 公共兜底，这里按本仓库行为改写期望值。
+const FORK_DNS_TEST_CASE3_ASSERTION = `    // forkMixedPoolFallbackCase3：nameserver 混配公共 + 私有 DNS，补齐 proxyServerDns 公共兜底
+    const fallbackCase3 = [private1, private2, ...api.proxyServerDns];
+    h.assertDeep(out.dns['proxy-server-nameserver-policy'], {
+      'real.example_1.com': fallbackCase3,
+      'real.example_2.com': fallbackCase3,
+      'real.example_3.com': fallbackCase3,
+    });`;
 
 // 测试文件同步：统一换行 + 叠加本仓库差异；锚点消失直接抛错，避免静默漂移。
 function applyTestDeltas(file, source) {
@@ -306,14 +355,18 @@ function applyTestDeltas(file, source) {
   }
   let out = source.replace(/\r\n?/g, '\n');
 
-  if (file === 'Test/lib/loader.js' && !out.includes('  isIpAddress,')) {
+  // 本仓库守护断言要用的额外导出；上游已导出的（如 2026-12-18 起的 isIpAddress）不再重复追加。
+  const loaderExtraExports = ['isIpAddress', 'defaultDns', 'proxyServerDns'];
+  const hasLoaderExport = (name) => new RegExp('\\n {2}' + name + ',?\\n').test(out);
+  if (file === 'Test/lib/loader.js' && !loaderExtraExports.every(hasLoaderExport)) {
     // 导出对象以 Compatible_With_Bettbox 那一行收尾；上游会改写这一行（如 concord 版改成 typeof 守卫），
     // 只锚定「该行 + 对象结尾」，整行原样保留，在其后追加本仓库导出。
     const anchor = /\n {2}Compatible_With_Bettbox\b[^\n]*\n\};/g;
     const hits = out.match(anchor) || [];
     if (hits.length !== 1) throw Error('Test delta anchor missing: loader exports');
-    out = out.replace(anchor, (m) => m.slice(0, -3) + ',\n  isIpAddress,\n  defaultDNS,\n  proxyServerDNS\n};');
-    if (!out.includes('  isIpAddress,')) throw Error('Test delta not applied: loader exports');
+    const missing = loaderExtraExports.filter((name) => !hasLoaderExport(name));
+    out = out.replace(anchor, (m) => m.slice(0, -3) + ',\n  ' + missing.join(',\n  ') + '\n};');
+    if (!loaderExtraExports.every(hasLoaderExport)) throw Error('Test delta not applied: loader exports');
   }
 
   if (file === 'Test/run-tests.js' && !out.includes("require('./fork/assertions')")) {
@@ -394,6 +447,24 @@ function applyTestDeltas(file, source) {
     if (!out.includes(anchor)) throw Error('Test delta anchor missing: mixed nameserver DNS pool assertion');
     out = out.replace(anchor, () => FORK_MIXED_POOL_NS_ASSERTION);
     if (!out.includes('forkMixedPoolFallbackNs')) throw Error('Test delta not applied: mixed nameserver assertion');
+  }
+
+  if (file === 'Test/suites/integration.js' && !out.includes('forkMixedPoolFallbackCase3')) {
+    const anchor = [
+      '    const out = api.main(fx.dnsHostsTestSubscriptions().case3);',
+      "    h.assertEqual(dnsTestServer(out, 'node_1'), 'real.example_1.com');",
+      "    h.assertEqual(dnsTestServer(out, 'node_2'), 'real.example_2.com');",
+      "    h.assertEqual(dnsTestServer(out, 'node_3'), 'real.example_3.com');",
+      "    h.assertDeep(out.dns['proxy-server-nameserver-policy'], {",
+      "      'real.example_1.com': [private1, private2],",
+      "      'real.example_2.com': [private1, private2],",
+      "      'real.example_3.com': [private1, private2],",
+      '    });',
+    ].join('\n');
+    if (out.split(anchor).length !== 2) throw Error('Test delta anchor missing: dns_test case3 assertion');
+    const head = anchor.split('\n').slice(0, 4).join('\n');
+    out = out.replace(anchor, () => head + '\n' + FORK_DNS_TEST_CASE3_ASSERTION);
+    if (!out.includes('forkMixedPoolFallbackCase3')) throw Error('Test delta not applied: dns_test case3 assertion');
   }
 
   // 上游测试名单含 Concord 脚本，本仓库只构建 mihomo 套件（见 files），按 files 过滤名单；

@@ -51,7 +51,7 @@ function check(label, run) {
   }
 }
 function load(s) {
-  return vm.runInNewContext(s + '\n({main,getMatchedRegions,regionDefinitions})', {}, { timeout: 5000 });
+  return vm.runInNewContext(s + '\n({main,getMatchedNodeGroups,regionDefinitions})', {}, { timeout: 5000 });
 }
 function claudeOnly(s) {
   const marker = '// Gemini Web P0 add-on (generated)';
