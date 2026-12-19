@@ -17,7 +17,7 @@ function addHy2Group(config) {
     !selectBaseOption ||
     typeof urlTestBaseOption !== 'object' ||
     !urlTestBaseOption ||
-    typeof getMatchedRegions !== 'function' ||
+    typeof getMatchedNodeGroups !== 'function' ||
     typeof toMatchableName !== 'function' ||
     typeof iconBaseUrl !== 'string'
   ) {
@@ -39,7 +39,7 @@ function addHy2Group(config) {
     ) {
       continue;
     }
-    const originalRegions = getMatchedRegions(proxy.name);
+    const originalRegions = getMatchedNodeGroups(proxy.name);
     const allowed =
       originalRegions.some((region) => selectedRegions.has(region.name)) ||
       koreanName.test(toMatchableName(proxy.name));

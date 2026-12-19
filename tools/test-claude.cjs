@@ -487,7 +487,7 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   const loaderSrc = 'module.exports = {\n  ruleOptionsEnable,\n  Compatible_With_Bettbox\n};';
   const patchedLoader = applyTestDeltas('Test/lib/loader.js', loaderSrc.replace(/\n/g, '\r\n'));
   assert.ok(patchedLoader.includes('isIpAddress'), 'loader 应补 isIpAddress 导出');
-  assert.ok(patchedLoader.includes('defaultDNS') && patchedLoader.includes('proxyServerDNS'));
+  assert.ok(patchedLoader.includes('defaultDns') && patchedLoader.includes('proxyServerDns'));
   assert.ok(!patchedLoader.includes('\r'), '换行应归一为 LF');
   assert.equal(applyTestDeltas('Test/lib/loader.js', patchedLoader), patchedLoader, '重复应用应幂等');
   // 上游 concord 版把 Bettbox 导出改成 typeof 守卫（含行内注释），整行应原样保留并在其后追加
@@ -499,10 +499,16 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     '\n};\nif (x) {\n}';
   const patchedGuarded = applyTestDeltas('Test/lib/loader.js', guardedSrc);
   assert.ok(
-    patchedGuarded.includes(guardedLine + ',\n  isIpAddress,\n  defaultDNS,\n  proxyServerDNS\n};'),
+    patchedGuarded.includes(guardedLine + ',\n  isIpAddress,\n  defaultDns,\n  proxyServerDns\n};'),
     'typeof 守卫写法也应补齐本仓库导出',
   );
   assert.equal(applyTestDeltas('Test/lib/loader.js', patchedGuarded), patchedGuarded, '守卫写法重复应用应幂等');
+  // 上游 2026-12-18 起自己导出 isIpAddress：只补本仓库缺的导出，不重复 isIpAddress
+  const upstreamExportsIp = 'module.exports = {\n  isIpAddress,\n  ruleOptionsEnable,\n  Compatible_With_Bettbox\n};';
+  const patchedExportsIp = applyTestDeltas('Test/lib/loader.js', upstreamExportsIp);
+  assert.equal(patchedExportsIp.split('isIpAddress').length, 2, '上游已导出 isIpAddress 时不得重复追加');
+  assert.ok(patchedExportsIp.includes('  Compatible_With_Bettbox,\n  defaultDns,\n  proxyServerDns\n};'));
+  assert.equal(applyTestDeltas('Test/lib/loader.js', patchedExportsIp), patchedExportsIp, '重复应用应幂等');
   assert.throws(() => applyTestDeltas('Test/lib/loader.js', 'module.exports = {};'), /anchor missing/);
   assert.throws(() => applyTestDeltas('Test/run-tests.js', "'use strict';"), /anchor missing/);
   assert.throws(() => applyTestDeltas('Test/suites/integration.js', 'x'), /anchor missing/);
@@ -654,6 +660,35 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     /Upstream anchor missing: node DNS fallback block/,
   );
   assert.throws(() => hardenUpstreamSource(null), /Invalid upstream source/);
+
+  // 上游 2026-12-18/19 重构后：isIpAddress 已自带严格校验（沿用上游），节点 DNS 块改名为 privateDns
+  const strictIsIp = [
+    'function isIpAddress(server) {',
+    '  const isIpv4 = (str) => {',
+    "    const octets = str.split('.');",
+    '    return octets.length === 4 && octets.every((octet) => /^(?:0|[1-9]\\d{0,2})$/.test(octet) && Number(octet) <= 255);',
+    '  };',
+    '}',
+  ].join('\n');
+  const nodeDnsAnchorV2 = nodeDnsAnchor.split('privateDNS').join('privateDns');
+  const upstreamV2 = [strictIsIp, simplifyAnchor, nodeDnsAnchorV2].join('\n\n');
+  const hardenedV2 = hardenUpstreamSource(upstreamV2);
+  assert.ok(hardenedV2.startsWith(strictIsIp), '上游严格 isIpAddress 应原样保留');
+  assert.ok(!hardenedV2.includes(markers[0]), '上游已严格校验时不再注入旧加固');
+  assert.ok(hardenedV2.includes(markers[1]), '新版上游仍需二级后缀加固');
+  assert.ok(
+    hardenedV2.includes(
+      'const fallbackNodeDns = hasPublicProxyDns ? [...new Set([...privateDns, ...proxyServerDns])] : privateDns;',
+    ),
+    '新版上游应按新命名应用节点 DNS 兜底',
+  );
+  assert.ok(hardenedV2.includes('isLocalListenTarget(parseDnsAddress(dns), listen)'), '应改用上游新的本地监听判定');
+  assert.ok(hardenedV2.includes("toNonEmptyList(originalDnsConfig['nameserver'])"), '应改用上游新的列表归一化');
+  assert.equal(hardenUpstreamSource(hardenedV2), hardenedV2, '新版上游重复加固应幂等');
+  assert.throws(
+    () => hardenUpstreamSource([strictIsIp, simplifyAnchor].join('\n\n')),
+    /Upstream anchor missing: node DNS fallback block/,
+  );
   console.log('PASS sync-upstream source hardening');
 }
 
