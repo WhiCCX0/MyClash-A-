@@ -46,13 +46,14 @@ pnpm install
 
 - `matchDomainPattern`：精确 / `+.` / `.` / `*.` / 中间通配符、大小写
 - `applyHostsToProxies`：hosts 映射改写节点 server（精确/通配/数组取值/优先级/链式映射，回环映射防御性终止）
-- `stripDnsSuffix`：`#` 策略组后缀处理（后缀含 direct/直连 时规范化为 `#DIRECT`，否则剥离）
+- `stripDnsSuffix`：`#` 策略组后缀处理（后缀含 direct/直连 时规范化为 `#DIRECT`，否则剥离；前缀为空时返回空串）
+- `isIpAddress`：IP 地址严格校验（IPv4 每段 0-255 且不允许前导零；IPv6 支持压缩写法、方括号、zone id 与内嵌 IPv4；拒绝 `host:port`、域名等非 IP 字符串）
 - `simplifyDomainPolicy`：相同 DNS 的节点域名按后缀压缩为 `.` 规则（只覆盖子域，不吞掉后缀本身），不同 DNS 或不足三段时保留精确规则
-- `getMatchedRegions`：香港 / 日本 / 美国 / 新加坡 / 台湾以及低/高倍率匹配；家宽关键词匹配；名称夹零宽/不可见字符时倍率匹配仍生效
+- `getMatchedNodeGroups`：香港 / 日本 / 美国 / 新加坡 / 台湾以及低/高倍率匹配；家宽关键词匹配；名称夹零宽/不可见字符时倍率匹配仍生效
 - `toMatchableName`：取节点名「可用于匹配」的形式——剥离零宽/不可见字符（含双向控制符、隐形运算符、隔离符、谚文填充符、BOM），保留 ZWJ/ZWNJ 与变体选择符；仅供正则匹配使用，不改动原节点名
 - `normalizeProxyName`：自动补国旗、折叠空格、保持原名
 - `fixDialerProxy`：引用目标不存在时移除引用、无引用字段时原样返回（引用改名/保留由集成测试覆盖）
-- `buildCustomizeGroups`：未配置自定义节点时不生成组、未重名保持原名、前缀后仍重名继续加前缀、链式代理启用但未配置节点时抛错
+- `buildCustomGroup`：未配置自定义节点时不生成组、未重名保持原名、前缀后仍重名继续加前缀、链式代理启用但未配置节点时抛错
 
 ### 集成测试（main 覆写）
 
@@ -67,8 +68,9 @@ pnpm install
     - 其余情况不改写；私有 DNS 始终取自 `nameserver` ∪ `proxy-server-nameserver`（指向本地监听的地址会被剔除）
   - 补齐策略：逐域补齐——仅对**未被已有策略覆盖**的节点域名写入私有 DNS（精确、`+.`、`.`、`*` 形式的策略都算已覆盖）；补齐后若策略条目数正好等于节点域名数（键全是节点域名），再按后缀压缩（同后缀 ≥2 条且 DNS 相同 → `.` 规则），否则原样输出
   - 节点域名 policy/fake-ip-filter 一律按改写后的 server 匹配：改写为 IP 的域名不保留；policy 条目中只要含有指向本地监听的 DNS，整条丢弃（其域名随后按补齐规则处理）
-- 配置选项开关（过滤高倍率 / 自动选择组 / 隐藏手动组 / 生成高低倍率组 / 生成家宽节点组 / 分流组添加所有节点 / QUIC 屏蔽 / 关闭分流组）
-- 地区智能选择组（Concord 版）：默认嵌套进地区手动选择组并排在自动选择组之后，校验 `smart` 参数与 Smart 图标；`生成地区智能选择组=false` 不生成，仅关闭自动选择时仍嵌套，隐藏地区组时一并 `hidden`
+  - `dns_test.yaml` 七组场景（`dnsHostsTestSubscriptions`）：无本地回环仅私有 DNS、本地回环/hosts 改写、policy 本地回环与私有策略混合、psn 与 policy 双本地回环、hosts 映射后使用合并后的私有 DNS、仅 hosts 映射（含映射到 IP）
+- 配置选项开关（过滤高倍率 / 自动选择组 / 隐藏手动组 / 生成高低倍率组 / 生成家宽节点组 / 分流组添加所有节点 / QUIC 屏蔽 / 关闭分流组；地区开关缺省视为关闭）
+- 地区智能选择组（Concord 版）：默认嵌套进地区手动选择组并作为默认选中项（排在自动选择之前，不生成时回退为自动选择），校验 `smart` 参数与 Smart 图标；`生成地区智能选择组=false` 不生成，仅关闭自动选择时仍嵌套，隐藏地区组时一并 `hidden`
 - 家宽节点：生成“家宽节点”组（含 Home 图标），地区家宽节点同时归地区组，无地区关键词的家宽节点入“其他节点”组；`生成家宽节点组=false` 时不再生成该组，节点仍按地区 / 其他节点归类
 - 自定义节点：未配置时不生成自定义节点组；配置后生成自定义节点组（链式代理启用时名“链式落地”，否则“自建节点”）、重名加“自建-”前缀、不参与 hosts 改写与 DNS 域名处理、默认代理/GLOBAL/手动选择包含自定义节点
 - 链式代理：启用后自定义节点强制 `dialer-proxy` 指向“链式中转”组（覆盖已有值），该组仅含订阅节点且仅嵌套进 GLOBAL；未启用时自定义节点组名为“自建节点”、不生成“链式中转”组
@@ -81,6 +83,7 @@ Test/
 ├── package.json            # test / test:quickjs 脚本
 ├── run-tests.js            # 唯一入口：Node 测试 + QuickJS 验证（支持 --node/--quickjs 筛选）
 ├── README.md
+├── dns_test.yaml           # DNS 与 hosts 覆写测试场景（七组）
 ├── lib/
 │   ├── loader.js           # vm 沙箱加载脚本并暴露 main / 内部函数 / ruleOptionsEnable
 │   ├── harness.js          # 轻量断言与 ✓/✗ 输出、汇总
@@ -110,5 +113,6 @@ Test/
 - 同步时叠加的差异（由同步工具用 marker 守卫）：
   - `run-tests.js`：接入 ES2020 检查与本仓库守护断言。
   - `lib/scripts.js`：测试名单只保留本仓库构建的 `Script/Script.js` 与 `Script/mihomoScript.js`（上游 Concord 脚本不同步）。
-  - `lib/loader.js`：额外导出 `isIpAddress` / `defaultDNS` / `proxyServerDNS`。
-  - `suites/integration.js`：极简模式策略组断言剔除本仓库注入的 `Claude固定出口` / `Gemini Web`。
+  - `lib/loader.js`：额外导出 `defaultDns` / `proxyServerDns`（上游未导出 `isIpAddress` 时一并补上）。
+  - `suites/integration.js`：极简模式策略组断言剔除本仓库注入的 `Claude固定出口` / `Gemini Web`；
+    混合私有 + 公共 DNS 池（含 dns_test 场景三）的期望值按本仓库公共兜底改写。
