@@ -1,6 +1,6 @@
 # MyClash 覆写脚本测试
 
-对 `Script/` 下四个覆写脚本的自动化测试（mihomo 版：`Script.js` / `mihomoScript.js`；concord 版：`concordScript.js` / `concordScriptLite.js`）：四个脚本**共用同一套** Node 单元+集成断言，并全部参与 QuickJS 验证。
+对 `Script/` 下四个覆写脚本的自动化测试（mihomo 版：`mihomoScriptLite.js` / `mihomoScript.js`；concord 版：`concordScript.js` / `concordScriptLite.js`）：四个脚本**共用同一套** Node 单元+集成断言，并全部参与 QuickJS 验证。
 
 ## 运行方式
 
@@ -39,7 +39,7 @@ pnpm install
 ### 范围说明
 
 - `suites/unit.js` 与 `suites/integration.js` 是唯一一份断言源码，四个脚本只作为数据条目（`lib/scripts.js`）传入，不存在 concord 专属副本。
-- 引擎/版本固有差异只决定「用例是否注册」，不写进断言内部：`Compatible_With_Bettbox` 仅 mihomo 版声明（concord 版跳过「Bettbox 第一页注册」用例）；韩国地区组按 `meta.regions` 判断（concord 精简版与 `Script.js` 无）。
+- 引擎/版本固有差异只决定「用例是否注册」，不写进断言内部：`Compatible_With_Bettbox` 仅 mihomo 版声明（concord 版跳过「Bettbox 第一页注册」用例）；韩国地区组按 `meta.regions` 判断（concord 精简版与 `mihomoScriptLite.js` 无）。
 - QuickJS 验证覆盖全部四个脚本（语法解析 + 顶层执行 + `main()` 产出结构）。
 
 ### 单元测试（纯函数）
@@ -112,7 +112,7 @@ Test/
   - `package.json` / `package-lock.json`：含 `espree` 依赖与 `--es2020` 脚本。
 - 同步时叠加的差异（由同步工具用 marker 守卫）：
   - `run-tests.js`：接入 ES2020 检查与本仓库守护断言。
-  - `lib/scripts.js`：测试名单只保留本仓库构建的 `Script/Script.js` 与 `Script/mihomoScript.js`（上游 Concord 脚本不同步）。
+  - `lib/scripts.js`：测试名单只保留本仓库构建的 `Script/Script.js`（来自上游 `mihomoScriptLite.js`）与 `Script/mihomoScript.js`（上游 Concord 脚本不同步）。
   - `lib/loader.js`：额外导出 `defaultDns` / `proxyServerDns`（上游未导出 `isIpAddress` 时一并补上）。
   - `suites/integration.js`：极简模式策略组断言剔除本仓库注入的 `Claude固定出口` / `Gemini Web`；
     混合私有 + 公共 DNS 池（含 dns_test 场景三）的期望值按本仓库公共兜底改写。

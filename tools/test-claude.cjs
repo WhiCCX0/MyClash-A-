@@ -517,7 +517,7 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   const scriptsSrc = [
     "'use strict';",
     'const SCRIPTS = [',
-    "  { file: 'Script/Script.js', suites: ['node'] },",
+    "  { file: 'Script/mihomoScriptLite.js', label: 'lite', suites: ['node'] },",
     "  { file: 'Script/mihomoScript.js', suites: ['node'] },",
     "  { file: 'Script/concordScript.js', suites: ['node'] },",
     '];',
@@ -532,14 +532,17 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     ['Script/Script.js', 'Script/mihomoScript.js'],
     'scripts 名单应只保留本仓库构建的脚本',
   );
+  // 上游精简版改名为 mihomoScriptLite.js：名单里换成本仓库发布的 Script/Script.js，其余元信息保留
+  const liteEntry = scriptsMod.exports.SCRIPTS.find((s) => s.file === 'Script/Script.js');
+  assert.equal(liteEntry.label, 'lite', '改名后应保留上游的元信息');
   assert.equal(applyTestDeltas('Test/lib/scripts.js', patchedScripts), patchedScripts, 'scripts 过滤应幂等');
   assert.throws(
     () =>
       applyTestDeltas(
         'Test/lib/scripts.js',
-        scriptsSrc.replace("  { file: 'Script/Script.js', suites: ['node'] },\n", ''),
+        scriptsSrc.replace("  { file: 'Script/mihomoScriptLite.js', label: 'lite', suites: ['node'] },\n", ''),
       ),
-    /lacks Script\/Script\.js/,
+    /lacks Script\/mihomoScriptLite\.js/,
   );
   const readme = applyTestDeltas('Test/README.md', '# T\n');
   assert.ok(readme.includes('## 本仓库相对上游的差异'), 'README 应追加差异说明');

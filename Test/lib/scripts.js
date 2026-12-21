@@ -12,8 +12,8 @@
  */
 const UPSTREAM_SCRIPTS = [
   {
-    file: 'Script/Script.js',
-    label: '精简版 Script.js',
+    file: 'Script/mihomoScriptLite.js',
+    label: '精简版 mihomoScriptLite.js',
     suites: ['node', 'quickjs'],
     meta: {
       regions: ['香港', '日本', '美国', '新加坡', '台湾'],
@@ -47,9 +47,15 @@ const UPSTREAM_SCRIPTS = [
   },
 ];
 
-// 本仓库只构建并发布 mihomo 套件，测试名单按本仓库实际产物过滤（同步工具叠加）
-const FORK_SCRIPT_FILES = new Set(['Script/mihomoScript.js', 'Script/Script.js']);
-const SCRIPTS = UPSTREAM_SCRIPTS.filter((s) => FORK_SCRIPT_FILES.has(s.file));
+// 本仓库只构建并发布 mihomo 套件，测试名单按本仓库实际产物过滤，并换成本仓库的发布文件名（同步工具叠加）
+const FORK_SCRIPT_FILES = new Map([
+  ['Script/mihomoScript.js', 'Script/mihomoScript.js'],
+  ['Script/mihomoScriptLite.js', 'Script/Script.js'],
+]);
+const SCRIPTS = UPSTREAM_SCRIPTS.filter((s) => FORK_SCRIPT_FILES.has(s.file)).map((s) => ({
+  ...s,
+  file: FORK_SCRIPT_FILES.get(s.file),
+}));
 
 /** 仅参与 Node 单元/集成测试的脚本 */
 const NODE_TEST_SCRIPTS = SCRIPTS.filter((s) => s.suites.includes('node'));
