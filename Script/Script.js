@@ -5,7 +5,7 @@
  * 本仓库：https://github.com/WhiCCX0/MyClash-A-
  * 脚本链接：https://raw.githubusercontent.com/WhiCCX0/MyClash-A-/main/Script/Script.js
  * 附加功能：Claude 固定出口、Gemini Web / AI Studio 独立分流（构建时自动注入）
- * 构建基于上游提交：7ff107c4b8c5adc21ddbbbca58366644b6143e17
+ * 构建基于上游提交：b98cf3de277684b7e1feccdedd40c61524907f4a
  * 友情推荐，非常好用、省电且内存占用低的代理软件：https://github.com/appshubcc/Bettbox
  */
 
@@ -68,9 +68,6 @@ const prefixRules = [
   'RULE-SET,nvidia_cn,直连',
   'RULE-SET,apple_cn,直连',
   'RULE-SET,microsoft_cn,直连',
-  'DOMAIN,fsend.cn,直连',
-  'DOMAIN,international-gfe.download.nvidia.com,直连',
-  'DOMAIN-SUFFIX,ctaiot.com,直连',
 ];
 
 // 此处添加自定义节点，填入下方[]内（可选，留空则不生成“自建节点”策略组）
@@ -2088,6 +2085,10 @@ const ROUTE = [
   'IP-CIDR6,2607:6bc0::/48,Claude固定出口,no-resolve',
   'IP-CIDR6,2607:6bc0:11::/48,Claude固定出口,no-resolve',
   'IP-ASN,399358,Claude固定出口,no-resolve',
+  'IP-ASN,4167,Claude固定出口,no-resolve',
+  'IP-ASN,60808,Claude固定出口,no-resolve',
+  'IP-ASN,400243,Claude固定出口,no-resolve',
+  'IP-ASN,401551,Claude固定出口,no-resolve',
   'PROCESS-NAME,claude.exe,Claude固定出口',
 ];
 
