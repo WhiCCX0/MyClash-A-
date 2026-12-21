@@ -57,7 +57,7 @@ const BLOCK = [
   'DOMAIN,api.segment.io,REJECT',
   'DOMAIN,cdn.usefathom.com,REJECT',
   'DOMAIN,browser-intake-us5-datadoghq.com,REJECT',
-  'DOMAIN,http-intake.logs.us5.datadoghq.com,REJECT',
+  'DOMAIN,http-intake.logs.us5-datadoghq.com,REJECT',
   // Bilibili PCDN and specified domains; keep the narrow wildcard, not the entire biliapi.net.
   'DOMAIN-WILDCARD,*pcdn*.biliapi.net,REJECT',
   'DOMAIN-SUFFIX,mcdn.bilivideo.cn,REJECT',
@@ -99,6 +99,10 @@ const ROUTE = [
   'IP-CIDR6,2607:6bc0::/48,Claude固定出口,no-resolve',
   'IP-CIDR6,2607:6bc0:11::/48,Claude固定出口,no-resolve',
   'IP-ASN,399358,Claude固定出口,no-resolve',
+  'IP-ASN,4167,Claude固定出口,no-resolve',
+  'IP-ASN,60808,Claude固定出口,no-resolve',
+  'IP-ASN,400243,Claude固定出口,no-resolve',
+  'IP-ASN,401551,Claude固定出口,no-resolve',
   'PROCESS-NAME,claude.exe,Claude固定出口',
 ];
 
