@@ -3,6 +3,12 @@ const fs = require('node:fs');
 const { patch, parseAnthropicSource } = require('./claude-route.cjs');
 const { parseGeminiConfig, patchGemini } = require('./gemini-route.cjs');
 const files = ['Script/mihomoScript.js', 'Script/Script.js'];
+// 本仓库发布文件名 → 上游源文件名。上游 2026-12-20（9fbf8ce）把精简版 Script.js 改名为 mihomoScriptLite.js；
+// 本仓库继续发布为 Script/Script.js，已有订阅链接不变。
+const upstreamSourceOf = {
+  'Script/mihomoScript.js': 'Script/mihomoScript.js',
+  'Script/Script.js': 'Script/mihomoScriptLite.js',
+};
 // 上游配置模板原样跟随：不注入 fork 头注释与路由，仅做换行归一与结构校验。
 const configFiles = ['Config/mihomoConfig.yaml', 'Config/mihomoConfigLite.yaml'];
 
@@ -34,7 +40,7 @@ const FORK_README_NOTE = `
   - \`package.json\` / \`package-lock.json\`：含 \`espree\` 依赖与 \`--es2020\` 脚本。
 - 同步时叠加的差异（由同步工具用 marker 守卫）：
   - \`run-tests.js\`：接入 ES2020 检查与本仓库守护断言。
-  - \`lib/scripts.js\`：测试名单只保留本仓库构建的 \`Script/Script.js\` 与 \`Script/mihomoScript.js\`（上游 Concord 脚本不同步）。
+  - \`lib/scripts.js\`：测试名单只保留本仓库构建的 \`Script/Script.js\`（来自上游 \`mihomoScriptLite.js\`）与 \`Script/mihomoScript.js\`（上游 Concord 脚本不同步）。
   - \`lib/loader.js\`：额外导出 \`defaultDns\` / \`proxyServerDns\`（上游未导出 \`isIpAddress\` 时一并补上）。
   - \`suites/integration.js\`：极简模式策略组断言剔除本仓库注入的 \`Claude固定出口\` / \`Gemini Web\`；
     混合私有 + 公共 DNS 池（含 dns_test 场景三）的期望值按本仓库公共兜底改写。
@@ -476,15 +482,20 @@ function applyTestDeltas(file, source) {
     const closeAt = out.indexOf('\n];\n', declAt);
     if (closeAt < 0) throw Error('Test delta anchor missing: scripts list end');
     for (const f of files) {
-      if (!out.slice(declAt, closeAt).includes("file: '" + f + "',")) {
-        throw Error('Test delta anchor missing: scripts list lacks ' + f);
+      if (!out.slice(declAt, closeAt).includes("file: '" + upstreamSourceOf[f] + "',")) {
+        throw Error('Test delta anchor missing: scripts list lacks ' + upstreamSourceOf[f]);
       }
     }
     const filter = [
       '',
-      '// 本仓库只构建并发布 mihomo 套件，测试名单按本仓库实际产物过滤（同步工具叠加）',
-      'const FORK_SCRIPT_FILES = new Set([' + files.map((f) => "'" + f + "'").join(', ') + ']);',
-      'const SCRIPTS = UPSTREAM_SCRIPTS.filter((s) => FORK_SCRIPT_FILES.has(s.file));',
+      '// 本仓库只构建并发布 mihomo 套件，测试名单按本仓库实际产物过滤，并换成本仓库的发布文件名（同步工具叠加）',
+      'const FORK_SCRIPT_FILES = new Map([',
+      ...files.map((f) => "  ['" + upstreamSourceOf[f] + "', '" + f + "'],"),
+      ']);',
+      'const SCRIPTS = UPSTREAM_SCRIPTS.filter((s) => FORK_SCRIPT_FILES.has(s.file)).map((s) => ({',
+      '  ...s,',
+      '  file: FORK_SCRIPT_FILES.get(s.file),',
+      '}));',
       '',
     ].join('\n');
     out =
@@ -520,7 +531,9 @@ async function main() {
 
   // Fetch and build both upstream scripts concurrently.
   const buildTasks = files.map(async (file) => {
-    const rawSource = await get('https://raw.githubusercontent.com/AIsouler/MyClash/' + meta.sha + '/' + file);
+    const rawSource = await get(
+      'https://raw.githubusercontent.com/AIsouler/MyClash/' + meta.sha + '/' + upstreamSourceOf[file],
+    );
     const hardened = hardenUpstreamSource(rawSource);
     const patched = patchGemini(patch(hardened, cfg.node_name, anthropicRules), geminiCfg);
     const built = applyForkHeader(patched, file, meta.sha);
