@@ -57,7 +57,7 @@ const BLOCK = [
   'DOMAIN,api.segment.io,REJECT',
   'DOMAIN,cdn.usefathom.com,REJECT',
   'DOMAIN,browser-intake-us5-datadoghq.com,REJECT',
-  'DOMAIN,http-intake.logs.us5-datadoghq.com,REJECT',
+  'DOMAIN,http-intake.logs.us5.datadoghq.com,REJECT',
   // Bilibili PCDN and specified domains; keep the narrow wildcard, not the entire biliapi.net.
   'DOMAIN-WILDCARD,*pcdn*.biliapi.net,REJECT',
   'DOMAIN-SUFFIX,mcdn.bilivideo.cn,REJECT',
