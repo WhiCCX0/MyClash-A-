@@ -192,6 +192,23 @@ function runForkChecks(h, api) {
     policy = api.main(cfg).dns['proxy-server-nameserver-policy'];
     h.assertDeep(policy['.example.com'], [PRIVATE_DOH], 'psn 含非本地监听条目时不应退看 nameserver');
   });
+  h.test('本地回环（无 listen）不算公共 DNS：纯私有保持纯净，混合池仍补公共兜底', () => {
+    const loopback = 'udp://127.0.0.1:5353';
+    const policyOf = (dns) =>
+      api.main({ dns, proxies: exampleComNodes() }).dns['proxy-server-nameserver-policy']['.example.com'];
+
+    h.assertDeep(policyOf({ nameserver: [loopback, PRIVATE_DOH] }), [PRIVATE_DOH], '回环 + 纯私有不应掺入公共兜底');
+    h.assertDeep(
+      policyOf({ nameserver: [loopback, PRIVATE_DOH, PUBLIC_DNS] }),
+      expectedFallback(api),
+      '回环 + 私有 + 公共仍应补齐公共兜底',
+    );
+    h.assertDeep(
+      policyOf({ 'proxy-server-nameserver': [loopback], nameserver: [PRIVATE_DOH, PUBLIC_DNS] }),
+      expectedFallback(api),
+      '仅回环 psn 应退看 nameserver 并补齐公共兜底',
+    );
+  });
 }
 
 module.exports = { runForkChecks };

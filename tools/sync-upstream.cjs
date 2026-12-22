@@ -203,19 +203,24 @@ function hardenUpstreamSource(source) {
   ].join('\n');
   // 上游 2026-12-18/19 重构后的同一代码块：变量改名为 privateDns / proxyServerDns，
   // 列表归一化改用 toNonEmptyList，本地监听判定改用 isLocalListenTarget(parseDnsAddress(..), listen)。
+  // 上游 2026-12-22 起 isCommonDns 把本地回环也算作「应过滤」，但回环不是公共 DNS：
+  // 这里一并当作本地地址剔除，避免「回环 + 纯私有 DNS」被误判为混合池而掺入公共兜底。
   const oldNodeDnsV2 = oldNodeDns.split('privateDNS').join('privateDns');
   const newNodeDnsV2 = [
     '  if (privateDns.length > 0) {',
     '    // 本仓库加固：原订阅的节点解析池混配「限定作用域私有 DoH + 公共 DNS」时，',
     '    // 命中 policy 的节点域名不会回退到 proxy-server-nameserver，故补齐公共兜底 DNS。',
     '    // psn 只由本地监听条目构成时，真实解析链是 listen → nameserver，故先剔除本地监听再回退 nameserver。',
-    '    const isLocalListenDns = (dns) => isLocalListenTarget(parseDnsAddress(dns), listen);',
-    '    const nonLocalPsn = proxyServerNameservers.filter((dns) => !isLocalListenDns(dns));',
+    '    const isLocalDns = (dns) => {',
+    '      const target = parseDnsAddress(dns);',
+    '      return isLoopbackHost(target.host) || isLocalListenTarget(target, listen);',
+    '    };',
+    '    const nonLocalPsn = proxyServerNameservers.filter((dns) => !isLocalDns(dns));',
     '    const effectiveProxyDnsPool =',
     "      nonLocalPsn.length > 0 ? nonLocalPsn : toNonEmptyList(originalDnsConfig['nameserver']);",
     '    const hasPublicProxyDns = effectiveProxyDnsPool.some((dns) => {',
     '      const normalized = stripDnsSuffix(dns);',
-    '      return normalized.length > 0 && !isLocalListenDns(normalized) && isCommonDns(normalized);',
+    '      return normalized.length > 0 && !isLocalDns(normalized) && isCommonDns(normalized, listen);',
     '    });',
     '    const fallbackNodeDns = hasPublicProxyDns ? [...new Set([...privateDns, ...proxyServerDns])] : privateDns;',
     '    const coveredPatterns = Object.keys(nodeDomainPolicies);',
@@ -307,8 +312,8 @@ const FORK_MINIMAL_ASSERTION = `      // 本仓库注入了 Claude/Gemini 分流
       const forkGroups = new Set(['Claude固定出口', 'Gemini Web']);
       h.assertDeep(
         groups.map((g) => g.name).filter((name) => !forkGroups.has(name)),
-        ['GLOBAL', '默认代理', '自动选择', '直连'],
-        '极简国内外分流模式策略组应仅保留 GLOBAL、默认代理、自动选择和直连（剔除本仓库注入的 Claude/Gemini 组）',
+        expectedNames,
+        \`极简国内外分流模式策略组应仅保留 \${expectedNames.join('、')}（剔除本仓库注入的 Claude/Gemini 组）\`,
       );`;
 
 // 本仓库加固（hardenUpstreamSource 第 3 项）：原订阅的节点解析池混配「限定作用域私有 DoH + 公共 DNS」时，
@@ -413,12 +418,12 @@ function applyTestDeltas(file, source) {
     const anchor = [
       '      h.assertDeep(',
       '        groups.map((g) => g.name),',
-      "        ['GLOBAL', '默认代理', '自动选择', '直连'],",
-      "        '极简国内外分流模式策略组应仅保留 GLOBAL、默认代理、自动选择和直连',",
+      '        expectedNames,',
+      "        `极简国内外分流模式策略组应仅保留 ${expectedNames.join('、')}`,",
       '      );',
     ].join('\n');
     if (!out.includes(anchor)) throw Error('Test delta anchor missing: minimal-mode group assertion');
-    out = out.replace(anchor, FORK_MINIMAL_ASSERTION);
+    out = out.replace(anchor, () => FORK_MINIMAL_ASSERTION);
   }
 
   if (file === 'Test/suites/integration.js' && !out.includes('forkMixedPoolFallbackPsn')) {
