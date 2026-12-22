@@ -1,5 +1,7 @@
 'use strict';
 
+const { createRegionMatcher } = require('./node-region.cjs');
+
 const PROVIDER = 'myclash_claude_anthropic';
 
 function parseAnthropicSource(source) {
@@ -151,9 +153,8 @@ function addClaudeRoute(config, pinnedNode, anthropicRules) {
   }
   if (groupNames.has(groupName) || names.has(groupName)) throw Error('Claude group name collision');
 
-  // Match the Taiwanese region using upstream's own classification rules.
-  // Unlike a name-only filter, this is consistent with normalized custom proxies.
-  const taiwanNodes = [...names].filter((name) => getMatchedNodeGroups(name).some((region) => region.name === '台湾'));
+  const isInRegion = createRegionMatcher(groups);
+  const taiwanNodes = [...names].filter((name) => isInRegion(name, '台湾'));
   const taiwanSet = new Set(taiwanNodes);
   // 不提供 台湾-自动选择：url-test 会随测速切换出口 IP，Claude 需要稳定出口。
   const candidateTaiwanGroups = ['台湾'];
@@ -245,6 +246,8 @@ function patch(source, pinnedNode = '', anthropicRules) {
     'const ROUTE = ' +
     fmtArr(ROUTE) +
     ';\n\n' +
+    createRegionMatcher.toString() +
+    '\n\n' +
     addClaudeRoute.toString() +
     '\n'
   );

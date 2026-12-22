@@ -72,5 +72,5 @@ flowchart TD
 ## 本仓库相对上游的差异
 
 - 本仓库只同步 mihomo 套件（`Script/mihomoScript.js` 与 `Script/Script.js`），未引入 Concord / FlClash 相关脚本与配置；上文提到的 `concordScript.js` / `concordScriptLite.js` 在本仓库不存在。
-- 混合私有 + 公共 DNS 池兜底：原订阅生效的节点解析池（`proxy-server-nameserver`，为空时退看 `nameserver`）里同时存在「限定作用域的私有 DoH」与公共 DNS 时，命中 `proxy-server-nameserver-policy` 的节点域名不会回退到 `proxy-server-nameserver`，只写私有 DNS 会让常规节点解析失败（私有 DoH 对作用域外域名返回 REFUSED）。因此本仓库在给「未被 policy 覆盖的节点域名」补齐时，会在私有 DNS 之后追加脚本固定的 `proxyServerDNS` 公共兜底。
-- 纯私有 DNS，以及「本地监听 + 私有 DNS」场景保持纯 `privateDNS` 输出；显式命中 policy 的条目保持原样，不掺入公共 DNS。
+- 混合私有 + 公共 DNS 池兜底：原订阅生效的节点解析池（`proxy-server-nameserver`，为空时退看 `nameserver`）里同时存在「限定作用域的私有 DoH」与公共 DNS 时，命中 `proxy-server-nameserver-policy` 的节点域名不会回退到 `proxy-server-nameserver`，只写私有 DNS 会让常规节点解析失败（私有 DoH 对作用域外域名返回 REFUSED）。因此本仓库在给「未被 policy 覆盖的节点域名」补齐时，会在私有 DNS 之后追加生成配置里的 `proxy-server-nameserver` 作公共兜底。这一步在上游流程全部完成后进行（`tools/dns-fallback.cjs`），不改动上图任何一步。
+- 纯私有 DNS，以及「本地监听 + 私有 DNS」场景保持纯私有 DNS 输出；显式命中 policy 的条目保持原样，不掺入公共 DNS。

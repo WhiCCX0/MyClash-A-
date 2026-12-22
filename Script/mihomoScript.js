@@ -1977,17 +1977,14 @@ function simplifyDomainPolicy(policy) {
       continue;
     }
 
-    const normalizedDomain = domain.replace(/\.+$/, '').toLowerCase();
-    const parts = normalizedDomain.split('.').filter(Boolean);
-    const twoLevelTld = /^(?:co|com|net|org|gov|edu|ac|ne|or)\.[a-z]{2}$/.test(parts.slice(-2).join('.'));
-    const minParts = twoLevelTld ? 4 : 3;
+    const parts = domain.split('.');
 
-    if (parts.length < minParts) {
+    if (parts.length < 3) {
       groups.set(`keep:${domain}`, [{ domain, dns, dnsKey }]);
       continue;
     }
 
-    const suffix = parts.slice(twoLevelTld ? -3 : -2).join('.');
+    const suffix = parts.slice(-2).join('.');
 
     if (!groups.has(suffix)) {
       groups.set(suffix, []);
@@ -2279,25 +2276,10 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
   }
 
   if (privateDns.length > 0) {
-    // 本仓库加固：原订阅的节点解析池混配「限定作用域私有 DoH + 公共 DNS」时，
-    // 命中 policy 的节点域名不会回退到 proxy-server-nameserver，故补齐公共兜底 DNS。
-    // psn 只由本地监听条目构成时，真实解析链是 listen → nameserver，故先剔除本地监听再回退 nameserver。
-    const isLocalDns = (dns) => {
-      const target = parseDnsAddress(dns);
-      return isLoopbackHost(target.host) || isLocalListenTarget(target, listen);
-    };
-    const nonLocalPsn = proxyServerNameservers.filter((dns) => !isLocalDns(dns));
-    const effectiveProxyDnsPool =
-      nonLocalPsn.length > 0 ? nonLocalPsn : toNonEmptyList(originalDnsConfig['nameserver']);
-    const hasPublicProxyDns = effectiveProxyDnsPool.some((dns) => {
-      const normalized = stripDnsSuffix(dns);
-      return normalized.length > 0 && !isLocalDns(normalized) && isCommonDns(normalized, listen);
-    });
-    const fallbackNodeDns = hasPublicProxyDns ? [...new Set([...privateDns, ...proxyServerDns])] : privateDns;
     const coveredPatterns = Object.keys(nodeDomainPolicies);
     for (const domain of proxyDomains) {
       if (!coveredPatterns.some((pattern) => matchDomainPattern(pattern, domain))) {
-        nodeDomainPolicies[domain] = fallbackNodeDns;
+        nodeDomainPolicies[domain] = privateDns;
       }
     }
   }
@@ -2459,6 +2441,9 @@ function main(config) {
   ];
   newConfig['rule-providers'] = finalRuleProviders;
 
+  // BEGIN MyClash-A- node DNS fallback (generated)
+  addNodeDnsFallback(config, newConfig);
+  // END MyClash-A- node DNS fallback
   // BEGIN MyClash-A- Claude routing (generated)
   addClaudeRoute(newConfig, '', ANTHROPIC_RULES);
   // END MyClash-A- Claude routing
@@ -2467,6 +2452,81 @@ function main(config) {
   addHy2Group(newConfig);
   // END MyClash-A- Gemini routing
   return newConfig;
+}
+
+// Node DNS fallback add-on (generated)
+function addNodeDnsFallback(config, newConfig) {
+  const dns = newConfig && newConfig.dns;
+  const publicFallback = dns && dns['proxy-server-nameserver'];
+  if (!Array.isArray(publicFallback) || publicFallback.length === 0 || !Array.isArray(newConfig.proxies)) {
+    throw Error('Node DNS fallback requires generated proxies and proxy-server-nameserver');
+  }
+  const policy = dns['proxy-server-nameserver-policy'];
+  // 上游没有为节点域名写任何 policy 时，解析直接走 proxy-server-nameserver，无需兜底。
+  if (!policy) return;
+
+  // DNS 条目统一成不带「#策略组」后缀的小写形式再比较
+  const toBareList = (raw) =>
+    (Array.isArray(raw) ? raw : [raw])
+      .map((item) => (item === undefined || item === null ? '' : String(item)).split('#')[0].trim().toLowerCase())
+      .filter((item) => item !== '');
+  const isSameList = (a, b) => a.length === b.length && a.every((item, i) => item === b[i]);
+  const parseEndpoint = (address) => {
+    const authority = address.replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/[/?].*$/, '');
+    const [, v6, v6Port, host, port] = /^(?:\[([^\]]*)\](?::(\d+))?|([^:]*)(?::(\d+))?)$/.exec(authority) || [];
+    if (v6 !== undefined) return { host: v6, port: v6Port || '' };
+    return host === undefined ? { host: authority, port: '' } : { host, port: port || '' };
+  };
+  // localhost、127.0.0.0/8、::1，以及 IPv4 映射写法 ::ffff:127.x.x.x / ::ffff:7fxx:xxxx
+  const isLoopback = (rawHost) => {
+    const host = rawHost.replace(/%.*$/, '');
+    const mapped = host.replace(/^(?:0*:)*:?ffff:/, '');
+    return (
+      host === 'localhost' ||
+      /^(?:0*:)+0*1$/.test(host) ||
+      /^127(?:\.\d{1,3}){3}$/.test(mapped) ||
+      (mapped !== host && /^7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(mapped))
+    );
+  };
+
+  const source = config.dns || {};
+  const listen = parseEndpoint(toBareList(source.listen)[0] || '');
+  // 指向本机的条目既不是私有 DNS，也不是公共 DNS
+  const isLocal = (address) => {
+    const { host, port } = parseEndpoint(address);
+    return isLoopback(host) || (port !== '' && port === listen.port && host === listen.host);
+  };
+  const remoteOnly = (raw) => toBareList(raw).filter((address) => !isLocal(address));
+  const nodeResolvers = remoteOnly(source['proxy-server-nameserver']);
+  const pool = nodeResolvers.length > 0 ? nodeResolvers : remoteOnly(source.nameserver);
+
+  const subscribed = new Map(
+    Object.entries({ ...source['nameserver-policy'], ...source['proxy-server-nameserver-policy'] }).map(
+      ([domain, value]) => [domain.toLowerCase(), toBareList(value)],
+    ),
+  );
+  // 订阅自己写了、且上游原样保留的条目不动；被上游改成私有 DNS 的（如指向本地监听）仍需兜底
+  const isKeptFromSubscription = (domain, bareValue) =>
+    subscribed.has(domain) && isSameList(subscribed.get(domain), bareValue);
+
+  const nodeDomains = [
+    ...new Set(newConfig.proxies.filter((p) => p && typeof p.server === 'string').map((p) => p.server.toLowerCase())),
+  ];
+  for (const [pattern, value] of Object.entries(policy)) {
+    const bareValue = toBareList(value);
+    if (isKeptFromSubscription(pattern.toLowerCase(), bareValue)) continue;
+
+    // 上游剔除了池里的非本机条目，说明原订阅混配了公共 DNS
+    const privateDns = new Set(bareValue);
+    if (pool.every((address) => privateDns.has(address))) continue;
+
+    // 上游会把 DNS 相同的同后缀节点合并成「.后缀」：其中订阅单独指定过的域名改用精确条目保持原样
+    const covered = pattern.startsWith('.') ? nodeDomains.filter((domain) => domain.endsWith(pattern)) : [];
+    const pinned = covered.filter((domain) => isKeptFromSubscription(domain, bareValue));
+    if (covered.length > 0 && pinned.length === covered.length) continue;
+    for (const domain of pinned) policy[domain] = value;
+    policy[pattern] = [...new Set([...(Array.isArray(value) ? value : [value]), ...publicFallback])];
+  }
 }
 
 // Shared add-on: upstream MyClash code is otherwise unchanged.
@@ -2541,6 +2601,27 @@ const ROUTE = [
   'PROCESS-NAME,claude.exe,Claude固定出口',
 ];
 
+function createRegionMatcher(groups) {
+  const nameRules = {
+    美国: /🇺🇸|美国|纽约|洛杉矶|旧金山|芝加哥|休斯顿|迈阿密|西雅图|波士顿|华盛顿|拉斯维加斯|圣何塞|(?<![A-Za-z])USA?(?![A-Za-z])|america|united\s*states/i,
+    新加坡: /🇸🇬|新加坡|狮城|(?<![A-Za-z])SGP?(?![A-Za-z])|singapore/i,
+    台湾: /🇹🇼|台湾|台北|高雄|(?<![A-Za-z])TWN?(?![A-Za-z])|taiwan/i,
+    韩国: /🇰🇷|韩国|韓國|南韩|南韓|한국|首尔|首爾|釜山|仁川|(?<![A-Za-z])(?:KR|KOR|KOREA|SEOUL|BUSAN|INCHEON)(?![A-Za-z])/i,
+  };
+  // 节点名里可能夹带零宽 / 不可见字符，匹配前剥离
+  const invisibleChars = /[\u00AD\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\uFEFF\u115F\u1160\u3164\uFFA0]/g;
+
+  const members = new Map();
+  for (const region of ['美国', '新加坡', '台湾']) {
+    const group = groups.find((item) => item && item.name === region && Array.isArray(item.proxies));
+    if (group) members.set(region, new Set(group.proxies));
+  }
+  return (nodeName, region) =>
+    members.has(region)
+      ? members.get(region).has(nodeName)
+      : nameRules[region].test(nodeName.replace(invisibleChars, ''));
+}
+
 function addClaudeRoute(config, pinnedNode, anthropicRules) {
   if (
     !Array.isArray(anthropicRules) ||
@@ -2586,9 +2667,8 @@ function addClaudeRoute(config, pinnedNode, anthropicRules) {
   }
   if (groupNames.has(groupName) || names.has(groupName)) throw Error('Claude group name collision');
 
-  // Match the Taiwanese region using upstream's own classification rules.
-  // Unlike a name-only filter, this is consistent with normalized custom proxies.
-  const taiwanNodes = [...names].filter((name) => getMatchedNodeGroups(name).some((region) => region.name === '台湾'));
+  const isInRegion = createRegionMatcher(groups);
+  const taiwanNodes = [...names].filter((name) => isInRegion(name, '台湾'));
   const taiwanSet = new Set(taiwanNodes);
   // 不提供 台湾-自动选择：url-test 会随测速切换出口 IP，Claude 需要稳定出口。
   const candidateTaiwanGroups = ['台湾'];
@@ -2727,16 +2807,12 @@ function addHy2Group(config) {
     !selectBaseOption ||
     typeof urlTestBaseOption !== 'object' ||
     !urlTestBaseOption ||
-    typeof getMatchedNodeGroups !== 'function' ||
-    typeof toMatchableName !== 'function' ||
     typeof iconBaseUrl !== 'string'
   ) {
-    throw Error('HY2 group requires upstream region and strategy helpers');
+    throw Error('HY2 group requires upstream strategy options and iconBaseUrl');
   }
 
-  const selectedRegions = new Set(['美国', '新加坡', '台湾']);
-  const koreanName =
-    /🇰🇷|韩国|韓國|南韩|南韓|한국|首尔|首爾|釜山|仁川|(?<![A-Za-z])(?:KR|KOR|KOREA|SEOUL|BUSAN|INCHEON)(?![A-Za-z])/i;
+  const isInRegion = createRegionMatcher(config['proxy-groups']);
   const eligible = [];
   const usEligible = [];
   const seen = new Set();
@@ -2749,14 +2825,12 @@ function addHy2Group(config) {
     ) {
       continue;
     }
-    const originalRegions = getMatchedNodeGroups(proxy.name);
-    const allowed =
-      originalRegions.some((region) => selectedRegions.has(region.name)) ||
-      koreanName.test(toMatchableName(proxy.name));
+    const isUs = isInRegion(proxy.name, '美国');
+    const allowed = isUs || ['新加坡', '台湾', '韩国'].some((region) => isInRegion(proxy.name, region));
     if (allowed && !seen.has(proxy.name)) {
       seen.add(proxy.name);
       eligible.push(proxy.name);
-      if (originalRegions.some((region) => region.name === '美国')) usEligible.push(proxy.name);
+      if (isUs) usEligible.push(proxy.name);
     }
   }
 

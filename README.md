@@ -22,11 +22,11 @@
 | Bilibili 指定 PCDN/域名                                               | `DOMAIN-WILDCARD,*pcdn*.biliapi.net,REJECT`，以及 `mcdn.bilivideo.cn`、`mcdn.bilivideo.com`、`szbdyd.com`、`mountaintoys.cn` 的 `DOMAIN-SUFFIX` 拦截；不阻断整个 `biliapi.net` 或 `bilivideo.com`                                                                                             |
 | 抖音相关候选域名（按用户要求）                                        | `DOMAIN-SUFFIX,xycdn.com,REJECT`（通用 PCDN 黑名单也收录，可能承载正常流量）；`DOMAIN,pull-hs-f5-hot.flive.douyincdn.com,REJECT`（仅精确主机，属于直播拉流地址，**可能导致部分直播无法加载**）；不阻断整个 `douyincdn.com`、`douyinvod.com`                                                   |
 | Claude 节点选择                                                       | **只显示台湾节点及 `台湾` 组**（不提供 `台湾-自动选择`，避免出口 IP 随测速切换）；默认 `REJECT`；没有台湾节点则保持拒绝连接，不回退到其他地区                                                                                                                                                 |
-| 每日自动同步                                                          | GitHub Actions 计划每天 **03:23 UTC（北京时间 11:23）** 检查上游（GitHub 定时任务常有延迟，2026-12 实际多在北京时间凌晨 2–4 点运行），基于同一上游提交重建全量版与精简版，并同步两份 `Config/*.yaml` 模板与 `Test/` 测试套件（本仓库独有断言见 `Test/fork/`）                                                                                                         |
+| 每日自动同步                                                          | GitHub Actions 计划每天 **03:23 UTC（北京时间 11:23）** 检查上游（GitHub 定时任务常有延迟，2026-12 实际多在北京时间凌晨 2–4 点运行），基于同一上游提交重建全量版与精简版，并同步两份 `Config/*.yaml` 模板；发布前核对定制版与上游原版只有本仓库列出的差异（见 `Test/README.md`）                                                                                                         |
 | 构建失败                                                              | 不发布新脚本，保留上次成功版本；仓库开启 Issues 时自动开一个「每日同步失败」issue，之后同步成功会自动关闭                                                                                                                                                                                      |
 | 其他 MyClash 功能                                                     | 保留上游 JS 的主要实现和 Bettbox 开关；仅在生成的最终配置中叠加 Claude 规则                                                                                                                                                                                                                   |
 | **局域网地址优先直连**                                                | 在 `PROCESS-NAME,claude.exe` 与 Gemini 的 `IN-USER` / 进程规则之前，先放上游已有的 `RULE-SET,private,DIRECT` 和 `RULE-SET,private_ip,DIRECT,no-resolve`，让 Claude Code 与 Gemini 后端访问 NAS、内网服务时直连，而不是被送去 `Claude固定出口` / `Gemini Web` 或被拒                          |
-| **混合私有 + 公共 DNS 兜底**                                          | 订阅节点解析池（`proxy-server-nameserver`，为空时退看 `nameserver`）混配「限定作用域私有 DoH + 公共 DNS」时，未被 policy 覆盖的节点域名会追加脚本固定的 `proxyServerDNS` 公共兜底；纯私有 DNS 与「本地监听 + 私有 DNS」场景保持纯私有 DNS                                                     |
+| **混合私有 + 公共 DNS 兜底**                                          | 订阅节点解析池（`proxy-server-nameserver`，为空时退看 `nameserver`）混配「限定作用域私有 DoH + 公共 DNS」时，未被 policy 覆盖的节点域名会追加生成配置里的 `proxy-server-nameserver` 作公共兜底；纯私有 DNS 与「本地监听 + 私有 DNS」场景保持纯私有 DNS                                                     |
 
 > [!IMPORTANT]
 > **规则覆盖范围与风险说明（2026-10-29 联网核查）**
@@ -131,7 +131,7 @@ DOMAIN,webchannel-alkalimakersuite-pa.clients6.google.com,Gemini Web
 ### 上游同步与维护
 
 - 自动工作流：[Daily MyClash + Claude routes](./.github/workflows/sync-myclash.yml)，支持手动 `Run workflow`；GitHub 定时任务可能延迟。
-- 生成器：[`tools/sync-upstream.cjs`](./tools/sync-upstream.cjs)；Claude 补丁：[`tools/claude-route.cjs`](./tools/claude-route.cjs)；验证：[`tools/test-claude.cjs`](./tools/test-claude.cjs)。
+- 生成器：[`tools/sync-upstream.cjs`](./tools/sync-upstream.cjs)；Claude 补丁：[`tools/claude-route.cjs`](./tools/claude-route.cjs)；节点 DNS 兜底：[`tools/dns-fallback.cjs`](./tools/dns-fallback.cjs)；验证：[`tools/test-claude.cjs`](./tools/test-claude.cjs)。
 - 自动更新范围：**两份 JS 覆写脚本 + 两份 `Config/*.yaml` 模板**（`Config/mihomoConfig.yaml`、`Config/mihomoConfigLite.yaml`）；YAML 模板原样跟随上游、只统一换行，不包含此 Fork 的 Claude/Gemini 补丁。
 - 更多说明见 [`Claude-README.md`](./Claude-README.md)。
 

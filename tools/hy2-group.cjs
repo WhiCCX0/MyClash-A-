@@ -1,12 +1,14 @@
 'use strict';
 
+const { createRegionMatcher } = require('./node-region.cjs');
+
 /**
  * Add a manually selectable HY2 group with its own url-test child, plus a
  * US-only HY2 group whose default member is a fallback child.
  * Only proxies whose actual Mihomo protocol is hysteria2 qualify.
  *
- * This function is also serialized into generated JS, so it must remain
- * self-contained and use only the upstream MyClash runtime helpers.
+ * This function is also serialized into generated JS next to createRegionMatcher
+ * (tools/node-region.cjs), so it may use only that helper and upstream's strategy options.
  */
 function addHy2Group(config) {
   if (!config || !Array.isArray(config.proxies) || !Array.isArray(config['proxy-groups'])) {
@@ -17,16 +19,12 @@ function addHy2Group(config) {
     !selectBaseOption ||
     typeof urlTestBaseOption !== 'object' ||
     !urlTestBaseOption ||
-    typeof getMatchedNodeGroups !== 'function' ||
-    typeof toMatchableName !== 'function' ||
     typeof iconBaseUrl !== 'string'
   ) {
-    throw Error('HY2 group requires upstream region and strategy helpers');
+    throw Error('HY2 group requires upstream strategy options and iconBaseUrl');
   }
 
-  const selectedRegions = new Set(['美国', '新加坡', '台湾']);
-  const koreanName =
-    /🇰🇷|韩国|韓國|南韩|南韓|한국|首尔|首爾|釜山|仁川|(?<![A-Za-z])(?:KR|KOR|KOREA|SEOUL|BUSAN|INCHEON)(?![A-Za-z])/i;
+  const isInRegion = createRegionMatcher(config['proxy-groups']);
   const eligible = [];
   const usEligible = [];
   const seen = new Set();
@@ -39,14 +37,12 @@ function addHy2Group(config) {
     ) {
       continue;
     }
-    const originalRegions = getMatchedNodeGroups(proxy.name);
-    const allowed =
-      originalRegions.some((region) => selectedRegions.has(region.name)) ||
-      koreanName.test(toMatchableName(proxy.name));
+    const isUs = isInRegion(proxy.name, '美国');
+    const allowed = isUs || ['新加坡', '台湾', '韩国'].some((region) => isInRegion(proxy.name, region));
     if (allowed && !seen.has(proxy.name)) {
       seen.add(proxy.name);
       eligible.push(proxy.name);
-      if (originalRegions.some((region) => region.name === '美国')) usEligible.push(proxy.name);
+      if (isUs) usEligible.push(proxy.name);
     }
   }
 

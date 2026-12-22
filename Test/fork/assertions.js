@@ -3,17 +3,17 @@
 /**
  * 本仓库独有的测试断言。
  *
- * 不随上游 Test/ 同步（见 tools/sync-upstream.cjs 的 testFiles 列表），
- * 只在本仓库的脚本注入/加固需要额外守护时新增用例：
- * - 固定 DNS 列表与 fake-ip-filter 头部顺序
+ * 只写本仓库定制自身的预期；「其余部分与上游一致」由 compare.js 负责：
+ * - fake-ip-filter 头部顺序
  * - 拉斯维加斯节点归入美国组（精简版与全量版一致）
- * - isIpAddress 严格校验（拒绝越界 IPv4、接受方括号 IPv6）
+ * - 地区组未生成时，Claude 与 HY2 仍能按节点名识别地区
  * - 混合私有 + 公共 DNS 池：未被 policy 覆盖的节点域名保留 proxyServerDns 公共兜底
  *
  * 占位域名一律用 example.com / example.net，不写入任何真实机场域名或私有 DoH 凭据。
  */
 
 const fx = require('../lib/fixtures');
+const { withOptions } = require('../lib/options');
 
 /** 私有 DoH（host 不含任何公共 DNS 关键字）；公共 DNS 用名单内的 223.5.5.5 */
 const PRIVATE_DOH = 'https://pvt.example.com/dns-query';
@@ -34,15 +34,14 @@ const exampleComNodes = () => [
   proxyNode('🇯🇵 日本 01', 'node2.example.com'),
 ];
 
-const expectedFallback = (api) => [PRIVATE_DOH, ...api.proxyServerDns];
+/** 公共兜底取自生成结果的 proxy-server-nameserver，不依赖脚本内部的常量名 */
+const publicFallback = (api) => api.main({ dns: {}, proxies: exampleComNodes() }).dns['proxy-server-nameserver'];
+const expectedFallback = (api) => [PRIVATE_DOH, ...publicFallback(api)];
 
 function runForkChecks(h, api) {
   h.section('本仓库守护项');
-  h.test('固定 default-nameserver / proxy-server-nameserver 与 fake-ip-filter 头部顺序', () => {
-    const out = api.main(fx.typicalSubscription());
-    h.assertDeep(out.dns['default-nameserver'], api.defaultDns);
-    h.assertDeep(out.dns['proxy-server-nameserver'], api.proxyServerDns);
-    const f = out.dns['fake-ip-filter'];
+  h.test('fake-ip-filter 头部顺序', () => {
+    const f = api.main(fx.typicalSubscription()).dns['fake-ip-filter'];
     h.assertEqual(f[0], 'rule-set:private');
     h.assertEqual(f[1], 'rule-set:fakeip_filter');
   });
@@ -64,16 +63,6 @@ function runForkChecks(h, api) {
       '拉斯维加斯节点应进入美国组而不是其他节点',
     );
   });
-  h.test('isIpAddress 严格校验 0-255 与方括号 IPv6', () => {
-    h.assert(api.isIpAddress('10.0.0.1'));
-    h.assert(api.isIpAddress('255.255.255.255'));
-    h.assert(api.isIpAddress('[2001:db8::1]'));
-    h.assert(api.isIpAddress('::1'));
-    h.assert(!api.isIpAddress('999.999.999.999'));
-    h.assert(!api.isIpAddress('10.0.0.256'));
-    h.assert(!api.isIpAddress('10.0.0'));
-    h.assert(!api.isIpAddress('hk1.example.com'));
-  });
 
   h.section('本仓库守护项 · 混合私有 + 公共 DNS 兜底');
   h.test('混合池：未被 policy 覆盖的节点域名同时含私有 DoH 与 proxyServerDns', () => {
@@ -87,7 +76,7 @@ function runForkChecks(h, api) {
     };
     const policy = api.main(cfg).dns['proxy-server-nameserver-policy'];
     h.assertDeep(policy['.example.com'], expectedFallback(api), '混合池下未覆盖的节点域名应补齐公共兜底');
-    for (const dns of api.proxyServerDns) {
+    for (const dns of publicFallback(api)) {
       h.assert(policy['.example.com'].includes(dns), '兜底应包含 proxyServerDns 条目 ' + dns);
     }
   });
@@ -194,8 +183,11 @@ function runForkChecks(h, api) {
   });
   h.test('本地回环（无 listen）不算公共 DNS：纯私有保持纯净，混合池仍补公共兜底', () => {
     const loopback = 'udp://127.0.0.1:5353';
+    // 回环条目本身由上游剔除，这里只看本仓库补的兜底
     const policyOf = (dns) =>
-      api.main({ dns, proxies: exampleComNodes() }).dns['proxy-server-nameserver-policy']['.example.com'];
+      api
+        .main({ dns, proxies: exampleComNodes() })
+        .dns['proxy-server-nameserver-policy']['.example.com'].filter((item) => item !== loopback);
 
     h.assertDeep(policyOf({ nameserver: [loopback, PRIVATE_DOH] }), [PRIVATE_DOH], '回环 + 纯私有不应掺入公共兜底');
     h.assertDeep(
@@ -208,6 +200,99 @@ function runForkChecks(h, api) {
       expectedFallback(api),
       '仅回环 psn 应退看 nameserver 并补齐公共兜底',
     );
+  });
+  h.test('回环的各种写法都不算公共 DNS', () => {
+    for (const loopback of [
+      'localhost:53',
+      '127.0.0.53',
+      'udp://[::1]:5353',
+      'udp://[0:0:0:0:0:0:0:1]:53',
+      'udp://[::ffff:127.0.0.1]:5353',
+      'udp://[::ffff:7f00:1]:5353',
+    ]) {
+      const cfg = { dns: { nameserver: [loopback, PRIVATE_DOH] }, proxies: exampleComNodes() };
+      const resolvers = api.main(cfg).dns['proxy-server-nameserver-policy']['.example.com'];
+      h.assertDeep(
+        resolvers.filter((item) => item !== loopback),
+        [PRIVATE_DOH],
+        loopback + ' 不应触发公共兜底',
+      );
+    }
+  });
+  h.test('订阅单独指定过的节点与未指定的同后缀节点：指定的保持原样，未指定的补齐兜底', () => {
+    const cfg = {
+      dns: {
+        nameserver: [PRIVATE_DOH, PUBLIC_DNS],
+        'proxy-server-nameserver-policy': { 'node1.example.com': [PRIVATE_DOH] },
+      },
+      proxies: exampleComNodes(),
+    };
+    const policy = api.main(cfg).dns['proxy-server-nameserver-policy'];
+    h.assertDeep(policy['node1.example.com'], [PRIVATE_DOH], '订阅指定的节点不得掺入公共 DNS');
+    h.assertDeep(
+      policy['node2.example.com'] || policy['.example.com'],
+      expectedFallback(api),
+      '未指定的节点应补齐公共兜底',
+    );
+  });
+  h.test('同后缀节点全部由订阅指定时，保持上游合并后的写法，不添加多余条目', () => {
+    const cfg = {
+      dns: {
+        nameserver: [PRIVATE_DOH, PUBLIC_DNS],
+        'proxy-server-nameserver-policy': {
+          'node1.example.com': [PRIVATE_DOH],
+          'node2.example.com': [PRIVATE_DOH],
+        },
+      },
+      proxies: exampleComNodes(),
+    };
+    h.assertDeep(api.main(cfg).dns['proxy-server-nameserver-policy'], { '.example.com': [PRIVATE_DOH] });
+  });
+  h.test('订阅条目指向本地监听而被上游丢弃时，该节点按未指定处理并补齐兜底', () => {
+    const cfg = {
+      dns: {
+        listen: '0.0.0.0:7874',
+        nameserver: [PRIVATE_DOH, PUBLIC_DNS],
+        'proxy-server-nameserver-policy': { 'node1.example.com': ['udp://127.0.0.1:7874', PRIVATE_DOH] },
+      },
+      proxies: [proxyNode('🇭🇰 香港 01', 'node1.example.com')],
+    };
+    const policy = api.main(cfg).dns['proxy-server-nameserver-policy'];
+    h.assertDeep(policy['node1.example.com'], expectedFallback(api));
+  });
+
+  h.section('本仓库守护项 · 节点地区');
+  h.test('地区组生成与否，Claude 与 HY2 选中的节点都一致', () => {
+    const cfg = () => {
+      const names = [
+        '🇹🇼 台湾 01',
+        '台\u200B湾 02',
+        '台北 03',
+        '🇺🇸 US 01',
+        '拉斯维加斯 02',
+        '狮城 01',
+        '首\u200B尔 01',
+        '🇭🇰 香港 01',
+      ];
+      return {
+        dns: {},
+        proxies: names.map((name, i) => ({ ...proxyNode(name, `node${i}.example.net`), type: 'hysteria2' })),
+      };
+    };
+    const picked = (options) =>
+      withOptions(api, options, () => {
+        const groups = api.main(cfg())['proxy-groups'];
+        const nodesOf = (name) => groups.find((g) => g.name === name).proxies.filter((n) => / 0\d$/.test(n));
+        return ['Claude固定出口', 'HY2优选', 'HY2美国'].map(nodesOf);
+      });
+    const minimalMode = Object.keys(api.ruleOptionsEnable).find((name) => name.startsWith('极简'));
+    const normal = picked({});
+    h.assertDeep(
+      normal.map((nodes) => nodes.length),
+      [3, 7, 2],
+    );
+    h.assertDeep(picked({ [minimalMode]: true }), normal, '极简模式不生成地区组时应选中同样的节点');
+    h.assertDeep(picked({ 台湾: false, 美国: false, 新加坡: false }), normal, '关闭地区组时应选中同样的节点');
   });
 }
 

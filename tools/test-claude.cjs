@@ -3,14 +3,14 @@ const fs = require('node:fs'),
   vm = require('node:vm'),
   assert = require('node:assert/strict');
 const { patch, parseAnthropicSource, BLOCK } = require('./claude-route.cjs');
+const { patchNodeDnsFallback } = require('./dns-fallback.cjs');
+const { stripForkAddons } = require('./fork-addons.cjs');
 const {
   applyForkHeader,
   configFiles,
   normalizeConfigSource,
   parseClaudeConfig,
-  hardenUpstreamSource,
-  applyTestDeltas,
-  testFiles,
+  buildScript,
   get,
 } = require('./sync-upstream.cjs');
 
@@ -419,7 +419,7 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   assert.deepEqual(Array.from(noTwGroup.proxies), ['REJECT'], file + ': missing Taiwan must reject');
   assert.ok(!noTw['proxy-groups'].some((x) => x.type === 'fallback' || x.name.endsWith('-故障转移')));
 
-  const upstream = hardenUpstreamSource(originalUpstreamScript(source));
+  const upstream = originalUpstreamScript(source);
   const runner = (name) => vm.runInNewContext(patch(upstream, name, generatedRules) + '\nmain', {}, { timeout: 5000 });
   for (const name of ['🇹🇼 台湾 01', '🇹🇼 台湾 $& 01', '🇭🇰 香港 01']) {
     const config = structuredClone(sample);
@@ -466,236 +466,45 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   console.log('PASS sync-upstream config templates');
 }
 
-// 测试套件同步：换行归一 + 带守卫的差异叠加 + 幂等 + 锚点消失时抛错
+// 定制只附加、不改写：去掉附加内容后必须与上游源码逐字一致（换行统一为 LF）
 {
-  assert.deepEqual(
-    Array.from(testFiles).sort(),
-    [
-      'Test/README.md',
-      'Test/lib/fixtures.js',
-      'Test/lib/harness.js',
-      'Test/lib/loader.js',
-      'Test/lib/options.js',
-      'Test/lib/quickjs-check.js',
-      'Test/lib/scripts.js',
-      'Test/run-tests.js',
-      'Test/suites/integration.js',
-      'Test/suites/unit.js',
-    ].sort(),
-    '测试同步名单应与预期一致',
-  );
-  const loaderSrc = 'module.exports = {\n  ruleOptionsEnable,\n  Compatible_With_Bettbox\n};';
-  const patchedLoader = applyTestDeltas('Test/lib/loader.js', loaderSrc.replace(/\n/g, '\r\n'));
-  assert.ok(patchedLoader.includes('isIpAddress'), 'loader 应补 isIpAddress 导出');
-  assert.ok(patchedLoader.includes('defaultDns') && patchedLoader.includes('proxyServerDns'));
-  assert.ok(!patchedLoader.includes('\r'), '换行应归一为 LF');
-  assert.equal(applyTestDeltas('Test/lib/loader.js', patchedLoader), patchedLoader, '重复应用应幂等');
-  // 上游 concord 版把 Bettbox 导出改成 typeof 守卫（含行内注释），整行应原样保留并在其后追加
-  const guardedLine =
-    "  Compatible_With_Bettbox: typeof Compatible_With_Bettbox === 'undefined' ? null : Compatible_With_Bettbox";
-  const guardedSrc =
-    'module.exports = {\n  ruleOptionsEnable,\n  // concord 版已移除 Bettbox 适配\n' +
-    guardedLine +
-    '\n};\nif (x) {\n}';
-  const patchedGuarded = applyTestDeltas('Test/lib/loader.js', guardedSrc);
-  assert.ok(
-    patchedGuarded.includes(guardedLine + ',\n  isIpAddress,\n  defaultDns,\n  proxyServerDns\n};'),
-    'typeof 守卫写法也应补齐本仓库导出',
-  );
-  assert.equal(applyTestDeltas('Test/lib/loader.js', patchedGuarded), patchedGuarded, '守卫写法重复应用应幂等');
-  // 上游 2026-12-18 起自己导出 isIpAddress：只补本仓库缺的导出，不重复 isIpAddress
-  const upstreamExportsIp = 'module.exports = {\n  isIpAddress,\n  ruleOptionsEnable,\n  Compatible_With_Bettbox\n};';
-  const patchedExportsIp = applyTestDeltas('Test/lib/loader.js', upstreamExportsIp);
-  assert.equal(patchedExportsIp.split('isIpAddress').length, 2, '上游已导出 isIpAddress 时不得重复追加');
-  assert.ok(patchedExportsIp.includes('  Compatible_With_Bettbox,\n  defaultDns,\n  proxyServerDns\n};'));
-  assert.equal(applyTestDeltas('Test/lib/loader.js', patchedExportsIp), patchedExportsIp, '重复应用应幂等');
-  assert.throws(() => applyTestDeltas('Test/lib/loader.js', 'module.exports = {};'), /anchor missing/);
-  assert.throws(() => applyTestDeltas('Test/run-tests.js', "'use strict';"), /anchor missing/);
-  assert.throws(() => applyTestDeltas('Test/suites/integration.js', 'x'), /anchor missing/);
-  assert.throws(() => applyTestDeltas('Test/lib/harness.js', '   '), /Invalid upstream test file/);
-  // 上游测试名单含 Concord 脚本：按本仓库构建产物过滤，缺本仓库脚本时抛错
-  const scriptsSrc = [
-    "'use strict';",
-    'const SCRIPTS = [',
-    "  { file: 'Script/mihomoScriptLite.js', label: 'lite', suites: ['node'] },",
-    "  { file: 'Script/mihomoScript.js', suites: ['node'] },",
-    "  { file: 'Script/concordScript.js', suites: ['node'] },",
-    '];',
-    'module.exports = { SCRIPTS };',
+  const upstreamLike = [
+    "const selectBaseOption = { type: 'select' };",
+    "const iconBaseUrl = '';",
+    'function main(config) {',
+    '  const newConfig = {};',
+    "  newConfig['proxy-groups'] = [];",
+    "  newConfig['rules'] = []; // $& $1",
+    '  return newConfig;',
+    '}',
     '',
   ].join('\n');
-  const patchedScripts = applyTestDeltas('Test/lib/scripts.js', scriptsSrc);
-  const scriptsMod = { exports: {} };
-  new Function('module', patchedScripts)(scriptsMod);
-  assert.deepEqual(
-    scriptsMod.exports.SCRIPTS.map((s) => s.file).sort(),
-    ['Script/Script.js', 'Script/mihomoScript.js'],
-    'scripts 名单应只保留本仓库构建的脚本',
-  );
-  // 上游精简版改名为 mihomoScriptLite.js：名单里换成本仓库发布的 Script/Script.js，其余元信息保留
-  const liteEntry = scriptsMod.exports.SCRIPTS.find((s) => s.file === 'Script/Script.js');
-  assert.equal(liteEntry.label, 'lite', '改名后应保留上游的元信息');
-  assert.equal(applyTestDeltas('Test/lib/scripts.js', patchedScripts), patchedScripts, 'scripts 过滤应幂等');
+  const geminiCfg = { in_users: ['gemini-01'], process_path_regex: '' };
+  const built = buildScript(upstreamLike, '', parsed, geminiCfg);
+  assert.equal(stripForkAddons(built), upstreamLike);
+  assert.equal(buildScript(upstreamLike.replace(/\n/g, '\r\n'), '', parsed, geminiCfg), built, 'CRLF 应归一为 LF');
+  for (const name of ['addNodeDnsFallback', 'addClaudeRoute', 'addGeminiRoute', 'addHy2Group']) {
+    assert.equal(built.split('function ' + name + '(').length, 2, name + ' 应恰好附加一次');
+  }
+  assert.throws(() => stripForkAddons(upstreamLike), /add-on section missing/);
   assert.throws(
-    () =>
-      applyTestDeltas(
-        'Test/lib/scripts.js',
-        scriptsSrc.replace("  { file: 'Script/mihomoScriptLite.js', label: 'lite', suites: ['node'] },\n", ''),
-      ),
-    /lacks Script\/mihomoScriptLite\.js/,
+    () => stripForkAddons(built.replace('// BEGIN MyClash-A- Claude routing', '// removed')),
+    /Expected 3 fork call blocks/,
   );
-  const readme = applyTestDeltas('Test/README.md', '# T\n');
-  assert.ok(readme.includes('## 本仓库相对上游的差异'), 'README 应追加差异说明');
-  assert.equal(applyTestDeltas('Test/README.md', readme), readme, 'README 追加应幂等');
-  const integrationSrc = fs.readFileSync('Test/suites/integration.js', 'utf8');
-  assert.ok(integrationSrc.includes('forkMixedPoolFallbackPsn'), 'integration 应叠加混合池断言');
-  assert.ok(integrationSrc.includes('forkMixedPoolFallbackNs'), 'integration 应叠加 nameserver 混合池断言');
-  assert.equal(
-    applyTestDeltas('Test/suites/integration.js', integrationSrc),
-    integrationSrc,
-    'integration 差异叠加应幂等',
-  );
-  console.log('PASS sync-upstream test suite deltas');
+  console.log('PASS fork add-ons only append');
 }
 
-// 上游加固：三项均幂等，且锚点被破坏时必须抛错（不再静默跳过）
+// 节点 DNS 兜底的接入：锚点唯一才接入，重复接入或锚点缺失必须抛错
 {
-  const isIpAnchor = [
-    'function isIpAddress(server) {',
-    "  return /^\\d{1,3}(\\.\\d{1,3}){3}$/.test(server) || server.includes(':');",
-    '}',
-  ].join('\n');
-  const simplifyAnchor = [
-    "    const parts = domain.split('.');",
-    '',
-    '    if (parts.length < 3) {',
-    '      groups.set(`keep:${domain}`, [{ domain, dns, dnsKey }]);',
-    '      continue;',
-    '    }',
-    '',
-    "    const suffix = parts.slice(-2).join('.');",
-  ].join('\n');
-  const nodeDnsAnchor = [
-    '  if (privateDNS.length > 0) {',
-    '    const coveredPatterns = Object.keys(nodeDomainPolicies);',
-    '    for (const domain of proxyDomains) {',
-    '      if (!coveredPatterns.some((pattern) => matchDomainPattern(pattern, domain))) {',
-    '        nodeDomainPolicies[domain] = privateDNS;',
-    '      }',
-    '    }',
-    '  }',
-  ].join('\n');
-  const upstreamLike = [isIpAnchor, simplifyAnchor, nodeDnsAnchor].join('\n\n');
-  const hardened = hardenUpstreamSource(upstreamLike);
-  assert.notEqual(hardened, upstreamLike, '存在上游锚点时必须应用加固');
-  // 标记是加固后独有的整条核心语句（不是裸标识符 / 正则内部片段）
-  const markers = [
-    'if (/^(?:(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$/.test(host))',
-    "const twoLevelTld = /^(?:co|com|net|org|gov|edu|ac|ne|or)\\.[a-z]{2}$/.test(parts.slice(-2).join('.'));",
-    'const fallbackNodeDns = hasPublicProxyDns ? [...new Set([...privateDNS, ...proxyServerDNS])] : privateDNS;',
-  ];
-  for (const marker of markers) {
-    assert.ok(hardened.includes(marker), '加固后应出现标记 ' + marker);
-  }
-  assert.ok(hardened.includes('nodeDomainPolicies[domain] = fallbackNodeDns;'), '未覆盖的节点域名应写入兜底列表');
-  assert.ok(hardened.includes('effectiveProxyDnsPool'), '应计算原订阅生效的节点解析池');
-  assert.ok(
-    hardened.includes(
-      'const nonLocalPsn = proxyServerNameservers.filter((dns) => !isLocalListenDns(stripDnsSuffix(dns), listen));',
-    ),
-    '应先剔除本地监听条目再回退 nameserver',
-  );
-  assert.ok(!hardened.includes('拉斯维加斯'), '上游已内置拉斯维加斯，不再注入旧替换');
-  assert.equal(hardenUpstreamSource(hardened), hardened, '重复加固应幂等');
-
-  // 已加固（标记命中）即跳过，即使上游锚点不存在
-  const markersOnly = [
-    'function isIpAddress(server) {',
-    '  ' + markers[0] + ' {',
-    '    return true;',
-    '  }',
-    '}',
-    '    ' + markers[1],
-    '    ' + markers[2],
-  ].join('\n');
-  assert.equal(hardenUpstreamSource(markersOnly), markersOnly, '已加固的源码不得重复改写');
-
-  // 缺陷⑤：源码里出现裸标识符或同段正则文本时，不得被当成「已加固」而静默跳过
-  const bareIdentifiers = [
-    upstreamLike,
-    'const twoLevelTld = 1;',
-    'const hasPublicProxyDns = 2;',
-    "const octets = '25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d';",
-  ].join('\n');
-  const hardenedBare = hardenUpstreamSource(bareIdentifiers);
-  for (const marker of markers) {
-    assert.ok(hardenedBare.includes(marker), '裸标识符不得导致加固被跳过：' + marker);
-  }
-  assert.throws(
-    () =>
-      hardenUpstreamSource(
-        [
-          isIpAnchor,
-          simplifyAnchor,
-          nodeDnsAnchor.replace('= privateDNS;', '= [];'),
-          'const twoLevelTld = 1;',
-          'const hasPublicProxyDns = 2;',
-        ].join('\n\n'),
-      ),
-    /Upstream anchor missing: node DNS fallback block/,
-    '裸标识符不得掩盖锚点缺失',
-  );
-
-  // 锚点缺失：逐项抛错，禁止静默跳过
-  assert.throws(() => hardenUpstreamSource('const x = 1;'), /Upstream anchor missing: isIpAddress/);
-  assert.throws(
-    () => hardenUpstreamSource([isIpAnchor, nodeDnsAnchor].join('\n\n')),
-    /Upstream anchor missing: simplifyDomainPolicy/,
-  );
-  assert.throws(
-    () => hardenUpstreamSource([isIpAnchor, simplifyAnchor].join('\n\n')),
-    /Upstream anchor missing: node DNS fallback block/,
-  );
-  // 上游把策略块改坏（锚点不再命中）同样抛错
-  assert.throws(
-    () =>
-      hardenUpstreamSource([isIpAnchor, simplifyAnchor, nodeDnsAnchor.replace('= privateDNS;', '= [];')].join('\n\n')),
-    /Upstream anchor missing: node DNS fallback block/,
-  );
-  assert.throws(() => hardenUpstreamSource(null), /Invalid upstream source/);
-
-  // 上游 2026-12-18/19 重构后：isIpAddress 已自带严格校验（沿用上游），节点 DNS 块改名为 privateDns
-  const strictIsIp = [
-    'function isIpAddress(server) {',
-    '  const isIpv4 = (str) => {',
-    "    const octets = str.split('.');",
-    '    return octets.length === 4 && octets.every((octet) => /^(?:0|[1-9]\\d{0,2})$/.test(octet) && Number(octet) <= 255);',
-    '  };',
-    '}',
-  ].join('\n');
-  const nodeDnsAnchorV2 = nodeDnsAnchor.split('privateDNS').join('privateDns');
-  const upstreamV2 = [strictIsIp, simplifyAnchor, nodeDnsAnchorV2].join('\n\n');
-  const hardenedV2 = hardenUpstreamSource(upstreamV2);
-  assert.ok(hardenedV2.startsWith(strictIsIp), '上游严格 isIpAddress 应原样保留');
-  assert.ok(!hardenedV2.includes(markers[0]), '上游已严格校验时不再注入旧加固');
-  assert.ok(hardenedV2.includes(markers[1]), '新版上游仍需二级后缀加固');
-  assert.ok(
-    hardenedV2.includes(
-      'const fallbackNodeDns = hasPublicProxyDns ? [...new Set([...privateDns, ...proxyServerDns])] : privateDns;',
-    ),
-    '新版上游应按新命名应用节点 DNS 兜底',
-  );
-  assert.ok(
-    hardenedV2.includes('return isLoopbackHost(target.host) || isLocalListenTarget(target, listen);'),
-    '应改用上游新的本地监听判定，并把本地回环一并视为本地地址',
-  );
-  assert.ok(hardenedV2.includes("toNonEmptyList(originalDnsConfig['nameserver'])"), '应改用上游新的列表归一化');
-  assert.equal(hardenUpstreamSource(hardenedV2), hardenedV2, '新版上游重复加固应幂等');
-  assert.throws(
-    () => hardenUpstreamSource([strictIsIp, simplifyAnchor].join('\n\n')),
-    /Upstream anchor missing: node DNS fallback block/,
-  );
-  console.log('PASS sync-upstream source hardening');
+  const upstreamLike = 'function main(config) {\n  const newConfig = {};\n  return newConfig;\n}\n';
+  const patched = patchNodeDnsFallback(upstreamLike);
+  assert.ok(patched.includes('  addNodeDnsFallback(config, newConfig);\n'));
+  assert.ok(patched.includes('function addNodeDnsFallback(config, newConfig) {'));
+  assert.throws(() => patchNodeDnsFallback(patched), /unpatched MyClash source/);
+  assert.throws(() => patchNodeDnsFallback('const x = 1;'), /single return newConfig/);
+  assert.throws(() => patchNodeDnsFallback(upstreamLike + upstreamLike), /single return newConfig/);
+  assert.throws(() => patchNodeDnsFallback(null), /unpatched MyClash source/);
+  console.log('PASS node DNS fallback injection');
 }
 
 // Async unit tests for sync-upstream get() HTTP 4xx fail-fast & non-HTTPS rejection

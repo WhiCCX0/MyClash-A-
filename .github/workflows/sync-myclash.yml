@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      upstream_sha: ${{ steps.upstream.outputs.sha }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -38,9 +40,15 @@ jobs:
         run: node tools/sync-upstream.cjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - name: Format generated scripts, config templates, and test suite
+      - name: Record the upstream commit used by this build
+        id: upstream
         run: |
-          Test/node_modules/.bin/prettier --write Script/mihomoScript.js Script/Script.js Config/mihomoConfig.yaml Config/mihomoConfigLite.yaml Test/run-tests.js Test/lib/fixtures.js Test/lib/harness.js Test/lib/loader.js Test/lib/options.js Test/lib/quickjs-check.js Test/lib/scripts.js Test/suites/integration.js Test/suites/unit.js Test/README.md
+          sha="$(sed -nE 's/.*构建基于上游提交：([a-f0-9]{40})$/\1/p' Script/Script.js)"
+          test -n "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Format generated scripts and config templates
+        run: |
+          Test/node_modules/.bin/prettier --write Script/mihomoScript.js Script/Script.js Config/mihomoConfig.yaml Config/mihomoConfigLite.yaml
       - name: Check generated scripts, routing tests, and full test suite
         run: |
           node --check Script/mihomoScript.js
@@ -63,18 +71,33 @@ jobs:
             Script/Script.js
             Config/mihomoConfig.yaml
             Config/mihomoConfigLite.yaml
-            Test/run-tests.js
-            Test/lib/fixtures.js
-            Test/lib/harness.js
-            Test/lib/loader.js
-            Test/lib/options.js
-            Test/lib/quickjs-check.js
-            Test/lib/scripts.js
-            Test/suites/integration.js
-            Test/suites/unit.js
-            Test/README.md
           if-no-files-found: error
           retention-days: 1
+
+  # 上游自己的测试，在上游同一提交的原版代码上原样运行；与本仓库的构建产物隔离在不同 job。
+  upstream-tests:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: AIsouler/MyClash
+          ref: ${{ needs.build.outputs.upstream_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Run upstream's own test suite unmodified
+        run: |
+          if [ ! -f Test/run-tests.js ]; then
+            echo "::warning::上游的 Test/run-tests.js 不在了（可能改了位置），本次跳过上游自己的测试"
+            exit 0
+          fi
+          node Test/run-tests.js --node
 
   publish:
     if: >-
@@ -82,7 +105,7 @@ jobs:
       (github.event_name == 'schedule' ||
        github.event_name == 'workflow_dispatch' ||
        github.event_name == 'push')
-    needs: build
+    needs: [build, upstream-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -99,7 +122,7 @@ jobs:
       - name: Validate artifact contents and publish with retry
         run: |
           set -euo pipefail
-          files='Config/mihomoConfig.yaml Config/mihomoConfigLite.yaml Script/Script.js Script/mihomoScript.js Test/run-tests.js Test/lib/fixtures.js Test/lib/harness.js Test/lib/loader.js Test/lib/options.js Test/lib/quickjs-check.js Test/lib/scripts.js Test/suites/integration.js Test/suites/unit.js Test/README.md'
+          files='Config/mihomoConfig.yaml Config/mihomoConfigLite.yaml Script/Script.js Script/mihomoScript.js'
           expected="$(for f in $files; do printf './%s\n' "$f"; done | LC_ALL=C sort)"
           actual="$(cd verified && find . -type f | LC_ALL=C sort)"
           test "$actual" = "$expected"
@@ -149,7 +172,7 @@ jobs:
       (github.event_name == 'schedule' ||
        github.event_name == 'workflow_dispatch' ||
        github.event_name == 'push')
-    needs: [build, publish]
+    needs: [build, upstream-tests, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -170,8 +193,8 @@ jobs:
           fi
           body="同步工作流运行失败，脚本未发布新版本（仍保留上次成功的版本）。
           - 运行记录：${RUN_URL}
-          - build：${{ needs.build.result }}，publish：${{ needs.publish.result }}
-          - 常见原因：上游改了测试或脚本结构，tools/sync-upstream.cjs 的锚点对不上。"
+          - build：${{ needs.build.result }}，upstream-tests：${{ needs.upstream-tests.result }}，publish：${{ needs.publish.result }}
+          - 常见原因：上游改了脚本文件名、改了定制借用的名字，或定制版与上游原版对比不一致；看运行记录里第一处报错。"
           number="$(gh issue list --state open --limit 200 --json number,title \
             --jq "map(select(.title == env.ISSUE_TITLE)) | first | .number // empty")"
           if [ -n "$number" ]; then
