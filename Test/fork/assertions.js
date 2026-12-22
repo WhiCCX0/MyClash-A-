@@ -14,6 +14,7 @@
  */
 
 const fx = require('../lib/fixtures');
+const { withOptions } = require('../lib/options');
 
 /** 私有 DoH（host 不含任何公共 DNS 关键字）；公共 DNS 用名单内的 223.5.5.5 */
 const PRIVATE_DOH = 'https://pvt.example.com/dns-query';
@@ -270,6 +271,40 @@ function runForkChecks(h, api) {
     };
     const policy = api.main(cfg).dns['proxy-server-nameserver-policy'];
     h.assertDeep(policy['node1.example.com'], expectedFallback(api));
+  });
+
+  h.section('本仓库守护项 · 节点地区');
+  h.test('地区组生成与否，Claude 与 HY2 选中的节点都一致', () => {
+    const cfg = () => {
+      const names = [
+        '🇹🇼 台湾 01',
+        '台\u200B湾 02',
+        '台北 03',
+        '🇺🇸 US 01',
+        '拉斯维加斯 02',
+        '狮城 01',
+        '首\u200B尔 01',
+        '🇭🇰 香港 01',
+      ];
+      return {
+        dns: {},
+        proxies: names.map((name, i) => ({ ...proxyNode(name, `node${i}.example.net`), type: 'hysteria2' })),
+      };
+    };
+    const picked = (options) =>
+      withOptions(api, options, () => {
+        const groups = api.main(cfg())['proxy-groups'];
+        const nodesOf = (name) => groups.find((g) => g.name === name).proxies.filter((n) => / 0\d$/.test(n));
+        return ['Claude固定出口', 'HY2优选', 'HY2美国'].map(nodesOf);
+      });
+    const minimalMode = Object.keys(api.ruleOptionsEnable).find((name) => name.startsWith('极简'));
+    const normal = picked({});
+    h.assertDeep(
+      normal.map((nodes) => nodes.length),
+      [3, 7, 2],
+    );
+    h.assertDeep(picked({ [minimalMode]: true }), normal, '极简模式不生成地区组时应选中同样的节点');
+    h.assertDeep(picked({ 台湾: false, 美国: false, 新加坡: false }), normal, '关闭地区组时应选中同样的节点');
   });
 }
 
