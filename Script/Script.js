@@ -2568,3 +2568,72 @@ function addHy2Group(config) {
     if (!globalGroup.proxies.includes(name)) globalGroup.proxies.push(name);
   }
 }
+
+// Indexed wildcard host finder add-on (generated)
+function createHostFinder(hostEntries) {
+  const exact = new Map();
+  const plus = new Map();
+  const dot = new Map();
+  const wildcardIndex = new Map();
+
+  hostEntries.forEach((entry, index) => {
+    const pattern = entry[0].toLowerCase();
+    if (pattern.startsWith('+.')) {
+      const key = pattern.slice(2);
+      if (!plus.has(key)) plus.set(key, { entry, index });
+      return;
+    }
+    if (pattern.startsWith('.')) {
+      const key = pattern.slice(1);
+      if (!dot.has(key)) dot.set(key, { entry, index });
+      return;
+    }
+    if (pattern.includes('*')) {
+      const patternParts = pattern.split('.');
+      const key = `${patternParts.length}:${patternParts.slice(patternParts.lastIndexOf('*') + 1).join('.')}`;
+      const bucket = wildcardIndex.get(key);
+      const item = { entry, parts: patternParts, index };
+      if (bucket) bucket.push(item);
+      else wildcardIndex.set(key, [item]);
+      return;
+    }
+    if (!exact.has(pattern)) exact.set(pattern, { entry, index });
+  });
+
+  const firstOf = (map, keys) => {
+    let found = null;
+    for (const key of keys) {
+      const item = map.get(key);
+      if (item && (!found || item.index < found.index)) found = item;
+    }
+    return found?.entry;
+  };
+
+  const findWildcard = (parts, suffixes) => {
+    if (wildcardIndex.size === 0) return undefined;
+    const prefix = `${parts.length}:`;
+    let best = null;
+    const checkBucket = (bucket) => {
+      if (!bucket) return;
+      for (const item of bucket) {
+        if (best && item.index >= best.index) break;
+        if (item.parts.every((part, i) => part === '*' || part === parts[i])) {
+          best = item;
+          break;
+        }
+      }
+    };
+    for (const suffix of suffixes) checkBucket(wildcardIndex.get(prefix + suffix));
+    checkBucket(wildcardIndex.get(prefix));
+    return best?.entry;
+  };
+
+  return (domain) => {
+    const exactEntry = exact.get(domain)?.entry;
+    if (exactEntry) return exactEntry;
+
+    const parts = domain.split('.');
+    const suffixes = parts.map((_, i) => parts.slice(i).join('.'));
+    return firstOf(plus, suffixes) ?? firstOf(dot, suffixes.slice(1)) ?? findWildcard(parts, suffixes);
+  };
+}

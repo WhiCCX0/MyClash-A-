@@ -294,6 +294,100 @@ function runForkChecks(h, api) {
     h.assertDeep(picked({ [minimalMode]: true }), normal, '极简模式不生成地区组时应选中同样的节点');
     h.assertDeep(picked({ 台湾: false, 美国: false, 新加坡: false }), normal, '关闭地区组时应选中同样的节点');
   });
+
+  h.section('本仓库守护项 · hosts 通配索引');
+  h.test('单段/多段通配、大小写、段内星号与跨桶先后顺序一致', () => {
+    const resolveAll = (hosts, servers) => {
+      const cfg = {
+        dns: {},
+        hosts,
+        proxies: servers.map((server, i) => proxyNode(`🇭🇰 香港 ${i}`, server)),
+      };
+      return api
+        .main(cfg)
+        .proxies.slice(0, servers.length)
+        .map((p) => p.server);
+    };
+
+    // 单段/多段通配、大小写不敏感、段内星号（foo* 仅字面匹配，不当通配段）
+    h.assertDeep(
+      resolveAll(
+        {
+          '*.A.Example.Com': '10.0.0.1',
+          'b.*.Example.Net': '10.0.0.2',
+          'c.d.*': '10.0.0.3',
+          'foo*.example.org': '10.0.0.5',
+          '*.*.*': '10.0.0.4',
+        },
+        ['x.a.example.com', 'b.mid.example.net', 'c.d.org', 'one.two.three', 'foo*.example.org', 'foobar.example.org'],
+      ),
+      ['10.0.0.1', '10.0.0.2', '10.0.0.3', '10.0.0.4', '10.0.0.5', '10.0.0.4'],
+      '通配模式应正确匹配单段、多段、尾通配与段内字面星号',
+    );
+
+    // 跨桶先后顺序：a.*.com 在 *.b.com 之前 → 命中 a.*.com；反之命中 *.b.com
+    h.assertDeep(
+      resolveAll({ 'a.*.com': '10.0.1.1', '*.b.com': '10.0.1.2' }, ['a.b.com']),
+      ['10.0.1.1'],
+      '不同索引桶命中同一域名时应保留靠前条目（a.*.com 优先）',
+    );
+    h.assertDeep(
+      resolveAll({ '*.b.com': '10.0.1.2', 'a.*.com': '10.0.1.1' }, ['a.b.com']),
+      ['10.0.1.2'],
+      '不同索引桶命中同一域名时应保留靠前条目（*.b.com 优先）',
+    );
+    h.assertDeep(
+      resolveAll({ 'a.b.*': '10.0.1.3', '*.b.com': '10.0.1.2' }, ['a.b.com']),
+      ['10.0.1.3'],
+      '尾通配桶靠前时也应优先于后缀桶',
+    );
+
+    // 优先级（exact > +. > . > *）、数组目标、链式解析与防回环
+    h.assertDeep(
+      resolveAll(
+        {
+          '*.tier.example.com': '10.0.2.4',
+          '.tier.example.com': '10.0.2.3',
+          '+.tier.example.com': '10.0.2.2',
+          'exact.tier.example.com': ['10.0.2.1', '10.0.2.9'],
+          '*.chain.example.net': 'hop.example.net',
+          'hop.example.net': '10.0.2.5',
+          '*.loop1.example.net': 'a.loop2.example.net',
+          '*.loop2.example.net': 'a.loop1.example.net',
+        },
+        [
+          'exact.tier.example.com',
+          'sub.tier.example.com',
+          'tier.example.com',
+          'n1.chain.example.net',
+          'a.loop1.example.net',
+        ],
+      ),
+      ['10.0.2.1', '10.0.2.2', '10.0.2.2', '10.0.2.5', 'a.loop1.example.net'],
+      'hosts 优先级、数组目标、链式解析与回环终止应保持不变',
+    );
+  });
+  h.test('2000 节点域名 × 500 通配 hosts 保持近线性开销（不退化为 O(D*W)）', () => {
+    const proxies = Array.from({ length: 2000 }, (_, i) =>
+      proxyNode(`🇭🇰 香港 ${i}`, `node-${i}.sub-${i % 250}.example.net`),
+    );
+    const hosts = {};
+    for (let w = 0; w < 500; w++) {
+      hosts[`*.w-${w}.example.org`] = `10.1.${Math.floor(w / 256)}.${w % 256}`;
+    }
+    hosts['*.sub-0.example.net'] = '10.9.0.1';
+
+    // 预热一次消除 JIT 冷启动影响
+    api.main({ dns: {}, hosts, proxies: proxies.slice(0, 10) });
+
+    const t0 = Date.now();
+    const out = api.main({ dns: {}, hosts, proxies });
+    const elapsedMs = Date.now() - t0;
+
+    h.assertEqual(out.proxies[0].server, '10.9.0.1', '命中的通配节点应被改写');
+    h.assertEqual(out.proxies[1].server, 'node-1.sub-1.example.net', '未命中节点应保持原域名');
+    h.assert(elapsedMs < 600, `2000 域名 × 500 通配 hosts 耗时 ${elapsedMs} ms，疑似退化为线性扫描`);
+  });
 }
 
 module.exports = { runForkChecks };

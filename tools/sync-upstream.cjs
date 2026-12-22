@@ -4,6 +4,7 @@ const { patch, parseAnthropicSource } = require('./claude-route.cjs');
 const { patchNodeDnsFallback } = require('./dns-fallback.cjs');
 const { stripForkAddons } = require('./fork-addons.cjs');
 const { parseGeminiConfig, patchGemini } = require('./gemini-route.cjs');
+const { patchHostFinder } = require('./host-finder.cjs');
 const files = ['Script/mihomoScript.js', 'Script/Script.js'];
 // 本仓库发布文件名 → 上游源文件名。上游 2026-12-20（9fbf8ce）把精简版 Script.js 改名为 mihomoScriptLite.js；
 // 本仓库继续发布为 Script/Script.js，已有订阅链接不变。
@@ -115,7 +116,7 @@ function normalizeConfigSource(source, file) {
 function buildScript(rawSource, nodeName, anthropicRules, geminiCfg) {
   const upstream = rawSource.replace(/\r\n?/g, '\n');
   const withDnsFallback = patchNodeDnsFallback(upstream);
-  const built = patchGemini(patch(withDnsFallback, nodeName, anthropicRules), geminiCfg);
+  const built = patchHostFinder(patchGemini(patch(withDnsFallback, nodeName, anthropicRules), geminiCfg));
   if (stripForkAddons(built) !== upstream) throw Error('Fork add-ons must not alter upstream source');
   return built;
 }

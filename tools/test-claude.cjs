@@ -4,6 +4,7 @@ const fs = require('node:fs'),
   assert = require('node:assert/strict');
 const { patch, parseAnthropicSource, BLOCK } = require('./claude-route.cjs');
 const { patchNodeDnsFallback } = require('./dns-fallback.cjs');
+const { patchHostFinder } = require('./host-finder.cjs');
 const { stripForkAddons } = require('./fork-addons.cjs');
 const {
   applyForkHeader,
@@ -471,6 +472,7 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   const upstreamLike = [
     "const selectBaseOption = { type: 'select' };",
     "const iconBaseUrl = '';",
+    'function createHostFinder(hostEntries) {}',
     'function main(config) {',
     '  const newConfig = {};',
     "  newConfig['proxy-groups'] = [];",
@@ -486,6 +488,11 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   for (const name of ['addNodeDnsFallback', 'addClaudeRoute', 'addGeminiRoute', 'addHy2Group']) {
     assert.equal(built.split('function ' + name + '(').length, 2, name + ' 应恰好附加一次');
   }
+  assert.equal(
+    built.split('function createHostFinder(').length,
+    3,
+    'createHostFinder 应保留上游声明并附加一次索引实现',
+  );
   assert.throws(() => stripForkAddons(upstreamLike), /add-on section missing/);
   assert.throws(
     () => stripForkAddons(built.replace('// BEGIN MyClash-A- Claude routing', '// removed')),
@@ -505,6 +512,19 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   assert.throws(() => patchNodeDnsFallback(upstreamLike + upstreamLike), /single return newConfig/);
   assert.throws(() => patchNodeDnsFallback(null), /unpatched MyClash source/);
   console.log('PASS node DNS fallback injection');
+}
+
+// 索引版 createHostFinder 的接入：锚点唯一才附加，重复附加或锚点缺失必须抛错
+{
+  const upstreamLike = 'function createHostFinder(hostEntries) {\n  return () => undefined;\n}\n';
+  const patched = patchHostFinder(upstreamLike);
+  assert.ok(patched.includes('// Indexed wildcard host finder add-on (generated)\n'));
+  assert.equal(patched.split('function createHostFinder(hostEntries) {').length, 3);
+  assert.throws(() => patchHostFinder(patched), /unpatched MyClash source/);
+  assert.throws(() => patchHostFinder('const x = 1;'), /single createHostFinder/);
+  assert.throws(() => patchHostFinder(upstreamLike + upstreamLike), /single createHostFinder/);
+  assert.throws(() => patchHostFinder(null), /unpatched MyClash source/);
+  console.log('PASS indexed host finder injection');
 }
 
 // Async unit tests for sync-upstream get() HTTP 4xx fail-fast & non-HTTPS rejection
