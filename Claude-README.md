@@ -10,12 +10,14 @@
 - Sift、GrowthBook → Claude固定出口。
 - 增加 `DOMAIN,anthropic-com.ghost.io` 专属第三方主机；保留 `anthropic.auth0.com` 和 CDN 规则。
 - 精确分流 `api-iam.intercom.io`、`nexus-websocket-a.intercom.io` 到 `Claude固定出口`，优先于通用 AI 规则；不扩展至整个 Intercom 共享域名。
-- 精确拒绝四个遥测收集主机：`api.segment.io`、`cdn.usefathom.com`、`browser-intake-us5-datadoghq.com`、`http-intake.logs.us5.datadoghq.com`。`BLOCK` 先于 Anthropic 自动域名清单及 AI 通用规则，因此即使自动清单包含 Datadog 日志主机，也先命中 REJECT。不会整域屏蔽 Segment、Fathom 或 Datadog。
+- 精确拒绝四个遥测收集主机：`api.segment.io`、`cdn.usefathom.com`、`browser-intake-us5-datadoghq.com`、`http-intake.logs.us5.datadoghq.com`。生成脚本时去掉自动清单与补充表的重复项。合并配置时，已被 `BLOCK` 完全拦截的域名不再保留后续代理规则。精确拦截只影响指定主机，父域名和其他子域名仍可分流。不会整域屏蔽 Segment、Fathom 或 Datadog。
 - 用户指定 `DOMAIN-SUFFIX,javdb.com,Claude固定出口`：根域名及其子域名与 Claude 共用相同出口及节点选择。
 - Windows 原生 CLI 额外使用 `PROCESS-NAME,claude.exe,Claude固定出口`，在 Mihomo 能识别进程时捕获未知域名；不覆盖浏览器、子进程、本地网关或未被接管流量。会将 Claude 进程访问的其他网站也送到该组。
 - 不整域劫持 `storage.googleapis.com`、`raw.githubusercontent.com`、`statsigapi.net`、`intercom.io`、`challenges.cloudflare.com`、`hcaptcha.com` 等共享域名，以免影响其他应用；两条精确 Intercom 主机规则是明确例外。`r.stripe.com`、`fcmtoken.googleapis.com`、`34.8.0.0/16` 和原有 Sentry REJECT 均不改动。
 - Claude 的 **入站（用户连接 Anthropic 服务的目标）IPv4** 使用 `160.79.104.0/23`、`153.61.224.0/22` 两条 `IP-CIDR,…,Claude固定出口,no-resolve` 规则；官方另列的 **出站（Anthropic 主动请求外部服务的来源）IPv4** `160.79.104.0/21`、`153.61.208.0/20` 不应被误用作客户端目标 IP 兜底。完整清单：https://platform.claude.com/docs/en/api/ip-addresses。该 IP 列表在 Fork 中静态维护，官方有增减时需复核；域名列表每日自动更新。
-- 路由不能保证隐藏真实位置或账号不被风控；实际效果必须查连接日志及所选出口。
+- 2026-12-22 复核 [Anthropic 入站地址](https://platform.claude.com/docs/en/api/ip-addresses#inbound-ip-addresses)，官方列出的 IPv6 为 `2607:6bc0::/48`。另保留 [AS399358 公告](https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS399358)的 `2607:6bc0:11::/48` 作补充。没有依据将整个 IPv6 /32 用作客户端目标。
+- [ARIN 的 Anthropic 注册记录](https://rdap.arin.net/registry/entity/AP-2440)对应 AS399358、AS4167、AS60808、AS400243、AS401551。当天 RIPEstat 的 AS Overview 显示 AS399358、AS60808 有公告。注册归属、实际公告和官方服务入口是三个不同概念。核查变更时同时检查入站清单和 ASN 归属，更新 `tools/test-claude.cjs` 中的预期范围。
+- 路由不能保证隐藏真实位置或账号不被风控。Bettbox 中可在「连接」的活动或已关闭列表查看域名、匹配规则和代理链。使用本机 info 级日志可辅助排查。详细流量统计按天汇总，无法据此还原逐条连接或远端看到的公网 IP。日志可能含其他应用的域名和进程信息，分享前请脱敏。
 - Claude固定出口只列出识别到的台湾具体节点和 `台湾` 地区组，**不提供 `台湾-自动选择`**（`url-test` 会随测速更换出口 IP）；默认 `REJECT`，无台湾节点时只有 `REJECT`。上游自 2026-12-15 起 `台湾` 地区组默认选 `台湾-自动选择`，选它等于间接自动切换；需要固定出口请直接选择一个台湾具体节点。
 - 局域网 / 内网目标（上游 `private`、`private_ip` 规则集）排在 `PROCESS-NAME,claude.exe` 之前直连，Claude Code 访问 NAS、内网服务不会被送进 Claude固定出口 或被拒。
 - 不生成 `fallback` / `故障转移` 节点组，其他地区分组沿用原版手动选择与自动选择。若希望硬固定节点，可在 claude-route.json 中填写 MyClash 标准化后的台湾节点全名；节点消失或非台湾节点会拒绝连接，不自动切换到其他地区。
