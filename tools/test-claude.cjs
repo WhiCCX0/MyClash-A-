@@ -685,7 +685,10 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     ),
     '新版上游应按新命名应用节点 DNS 兜底',
   );
-  assert.ok(hardenedV2.includes('isLocalListenTarget(parseDnsAddress(dns), listen)'), '应改用上游新的本地监听判定');
+  assert.ok(
+    hardenedV2.includes('return isLoopbackHost(target.host) || isLocalListenTarget(target, listen);'),
+    '应改用上游新的本地监听判定，并把本地回环一并视为本地地址',
+  );
   assert.ok(hardenedV2.includes("toNonEmptyList(originalDnsConfig['nameserver'])"), '应改用上游新的列表归一化');
   assert.equal(hardenUpstreamSource(hardenedV2), hardenedV2, '新版上游重复加固应幂等');
   assert.throws(
