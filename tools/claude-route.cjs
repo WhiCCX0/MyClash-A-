@@ -71,6 +71,18 @@ const BLOCK = [
   'DOMAIN,pull-hs-f5-hot.flive.douyincdn.com,REJECT',
 ];
 
+// Only discard rules entirely covered by a higher-priority block. An exact
+// intake block must never suppress the shared parent or its other subdomains.
+function coveredByBlock(rule) {
+  const [type, host] = rule.split(',');
+  if (type !== 'DOMAIN' && type !== 'DOMAIN-SUFFIX') return false;
+  return BLOCK.some((block) => {
+    const [kind, domain] = block.split(',');
+    if (kind === 'DOMAIN-SUFFIX') return host === domain || host.endsWith('.' + domain);
+    return kind === 'DOMAIN' && type === 'DOMAIN' && host === domain;
+  });
+}
+
 const ROUTE = [
   // Explicit safety belt in addition to the canonical Anthropic domain source and MRS rule-set.
   'DOMAIN-SUFFIX,anthropic.com,Claude固定出口',
@@ -98,6 +110,7 @@ const ROUTE = [
   // Do not substitute outbound /21 and /20, which are source IPs for Anthropic-initiated calls.
   'IP-CIDR,160.79.104.0/23,Claude固定出口,no-resolve',
   'IP-CIDR,153.61.224.0/22,Claude固定出口,no-resolve',
+  // Official inbound IPv6, followed by a separate AS399358 announcement (see Claude-README.md).
   'IP-CIDR6,2607:6bc0::/48,Claude固定出口,no-resolve',
   'IP-CIDR6,2607:6bc0:11::/48,Claude固定出口,no-resolve',
   'IP-ASN,399358,Claude固定出口,no-resolve',
@@ -195,13 +208,16 @@ function addClaudeRoute(config, pinnedNode, anthropicRules) {
     ...routeTargets,
     ...lanDirect,
     ...routeProcesses,
-    ...config['rules'],
+    ...config.rules.filter((rule) => !coveredByBlock(rule)),
   ];
   config['rules'] = [...new Set(mergedRules)];
 }
 
 function patch(source, pinnedNode = '', anthropicRules) {
   if (!Array.isArray(anthropicRules) || anthropicRules.length < 15) throw Error('Missing Anthropic domains');
+  const domains = anthropicRules.filter((rule) => !coveredByBlock(rule));
+  if (domains.length < 15) throw Error('Too few usable Anthropic domains');
+  const routes = ROUTE.filter((rule) => !domains.includes(rule) && !coveredByBlock(rule));
   const reservedNodes = ['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE', 'GLOBAL', '直连'];
   if (
     typeof pinnedNode !== 'string' ||
@@ -238,14 +254,16 @@ function patch(source, pinnedNode = '', anthropicRules) {
     quoteSingle(PROVIDER) +
     ';\n' +
     'const ANTHROPIC_RULES = ' +
-    fmtArr(anthropicRules) +
+    fmtArr(domains) +
     ';\n' +
     'const BLOCK = ' +
     fmtArr(BLOCK) +
     ';\n' +
     'const ROUTE = ' +
-    fmtArr(ROUTE) +
+    fmtArr(routes) +
     ';\n\n' +
+    coveredByBlock.toString() +
+    '\n\n' +
     createRegionMatcher.toString() +
     '\n\n' +
     addClaudeRoute.toString() +

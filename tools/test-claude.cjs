@@ -247,8 +247,7 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   }
   assert.ok(!BLOCK.includes('DOMAIN-SUFFIX,chatgpt.com,REJECT'), 'Do not reject all ChatGPT');
   assert.ok(!BLOCK.includes('DOMAIN-SUFFIX,statsigapi.net,REJECT'), 'Do not reject shared Statsig');
-  // Claude owns the requested registrable domains, including Datadog US intake.
-  // A broad Datadog REJECT would shadow the new Claude rule.
+  // Keep Datadog shared domains routed while blocking only the specific US intakes.
   for (const domain of ['anthropic.com', 'claude.ai', 'claudeusercontent.com', 'datadoghq.com']) {
     const rule = 'DOMAIN-SUFFIX,' + domain + ',Claude固定出口';
     assert.ok(cfg.rules.includes(rule), file + ': missing suffix ' + domain);
@@ -289,7 +288,14 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   ];
   const anthropicAt = cfg.rules.indexOf('RULE-SET,myclash_claude_anthropic,Claude固定出口');
   const dataDogAt = cfg.rules.indexOf('DOMAIN-SUFFIX,datadoghq.com,Claude固定出口');
-  const aiFathomAt = cfg.rules.indexOf('DOMAIN,cdn.usefathom.com,AI');
+  assert.equal(cfg['log-level'], 'info', file + ': retain routing details in connection logs');
+  assert.equal(cfg.rules.length, new Set(cfg.rules).size, file + ': duplicate final rule');
+  for (const entry of cfg.rules) {
+    const [type, host, target] = entry.split(',');
+    if (type === 'DOMAIN' && target !== 'REJECT') {
+      assert.ok(!firstMatchingRule(BLOCK, host), file + ': unreachable domain rule ' + entry);
+    }
+  }
   for (const host of telemetryHosts) {
     const rule = 'DOMAIN,' + host + ',REJECT';
     const at = cfg.rules.indexOf(rule);
@@ -298,7 +304,6 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     assert.ok(at >= 0 && (anthropicAt < 0 || at < anthropicAt), file + ': telemetry after Anthropic');
     assert.ok(genericAiAt < 0 || at < genericAiAt, file + ': telemetry after generic AI');
     assert.ok(dataDogAt < 0 || at < dataDogAt, file + ': Datadog suffix shadows telemetry');
-    assert.ok(aiFathomAt < 0 || at < aiFathomAt, file + ': Fathom AI shadows telemetry');
     assert.ok(!cfg.rules.includes('DOMAIN-SUFFIX,' + host + ',REJECT'), file + ': telemetry is not exact');
     assert.equal(firstMatchingRule(cfg.rules, host), rule, file + ': first-matched rule must REJECT ' + host);
   }
@@ -327,12 +332,23 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   // Test the published result, not just the injection source: only inbound
   // Anthropic IPv4 ranges are destination routes. Outbound ranges are for
   // Anthropic-initiated traffic and should not widen client-side routing.
-  const inboundIpv4 = [
+  const networkRules = [
     'IP-CIDR,160.79.104.0/23,Claude固定出口,no-resolve',
     'IP-CIDR,153.61.224.0/22,Claude固定出口,no-resolve',
+    'IP-CIDR6,2607:6bc0::/48,Claude固定出口,no-resolve',
+    'IP-CIDR6,2607:6bc0:11::/48,Claude固定出口,no-resolve',
+    'IP-ASN,399358,Claude固定出口,no-resolve',
+    'IP-ASN,4167,Claude固定出口,no-resolve',
+    'IP-ASN,60808,Claude固定出口,no-resolve',
+    'IP-ASN,400243,Claude固定出口,no-resolve',
+    'IP-ASN,401551,Claude固定出口,no-resolve',
   ];
-  for (const rule of inboundIpv4) {
-    assert.ok(cfg.rules.includes(rule), file + ': missing inbound Claude IPv4 ' + rule);
+  assert.deepEqual(
+    Array.from(cfg.rules).filter((rule) => /^IP-(?:CIDR6?|ASN),/.test(rule) && rule.includes(',Claude固定出口,')),
+    networkRules,
+    file + ': review changes against official inbound ranges and ASN registrations',
+  );
+  for (const rule of networkRules) {
     assert.ok(
       cfg.rules.indexOf(rule) < cfg.rules.indexOf('PROCESS-NAME,claude.exe,Claude固定出口'),
       file + ': inbound IP route should precede process fallback',
@@ -482,6 +498,10 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   const geminiCfg = { in_users: ['gemini-01'], process_path_regex: '' };
   const built = buildScript(upstreamLike, '', parsed, geminiCfg);
   assert.equal(stripForkAddons(built), upstreamLike);
+  const [domains, routes] = vm.runInNewContext(built + '\n[ANTHROPIC_RULES, ROUTE]');
+  assert.ok(!domains.some((rule) => rule.includes('ingest.us.sentry.io') || rule.includes('http-intake.logs.us5')));
+  assert.ok(!routes.some((rule) => domains.includes(rule)), 'canonical domains duplicated in fallback rules');
+  assert.ok(routes.includes('DOMAIN-SUFFIX,claude.dev,Claude固定出口'), 'keep fallback when absent upstream');
   assert.equal(buildScript(upstreamLike.replace(/\n/g, '\r\n'), '', parsed, geminiCfg), built, 'CRLF 应归一为 LF');
   for (const name of ['addNodeDnsFallback', 'addClaudeRoute', 'addGeminiRoute', 'addHy2Group']) {
     assert.equal(built.split('function ' + name + '(').length, 2, name + ' 应恰好附加一次');

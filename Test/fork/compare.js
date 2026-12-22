@@ -231,7 +231,14 @@ function assertRules(h, custom, upstream) {
   // 局域网直连是唯一允许提前的上游规则；其余上游规则的内容与先后顺序不变
   const lanDirect = ['RULE-SET,private,DIRECT', 'RULE-SET,private_ip,DIRECT,no-resolve'];
   const rest = (rules) => rules.filter((rule) => original.has(rule) && !lanDirect.includes(rule));
-  h.assertDeep(rest(custom.rules), rest([...original]), '上游规则的内容与顺序应不变');
+  // Fathom 的 AI 路由已被精确拦截完全覆盖，只允许删除这一条。
+  const shadowed = 'DOMAIN,cdn.usefathom.com,AI';
+  if (original.has(shadowed)) h.assert(custom.rules.includes('DOMAIN,cdn.usefathom.com,REJECT'), '缺少 Fathom 拦截');
+  h.assertDeep(
+    rest(custom.rules),
+    rest([...original]).filter((rule) => rule !== shadowed),
+    '上游有效规则的内容与顺序应不变',
+  );
   const { [CLAUDE_PROVIDER]: provider, ...providers } = custom['rule-providers'];
   h.assert(provider, '应附加 Anthropic 规则集');
   h.assertDeep(providers, upstream['rule-providers'], '上游规则集应原样保留');

@@ -2185,8 +2185,6 @@ function addNodeDnsFallback(config, newConfig) {
 // Shared add-on: upstream MyClash code is otherwise unchanged.
 const PROVIDER = 'myclash_claude_anthropic';
 const ANTHROPIC_RULES = [
-  'DOMAIN,http-intake.logs.us5.datadoghq.com,Claude固定出口',
-  'DOMAIN,o1158394.ingest.us.sentry.io,Claude固定出口',
   'DOMAIN,servd-anthropic-website.b-cdn.net,Claude固定出口',
   'DOMAIN-SUFFIX,ant.dev,Claude固定出口',
   'DOMAIN-SUFFIX,anthropic.com,Claude固定出口',
@@ -2225,14 +2223,7 @@ const BLOCK = [
   'DOMAIN,pull-hs-f5-hot.flive.douyincdn.com,REJECT',
 ];
 const ROUTE = [
-  'DOMAIN-SUFFIX,anthropic.com,Claude固定出口',
-  'DOMAIN-SUFFIX,claude.ai,Claude固定出口',
-  'DOMAIN-SUFFIX,claude.com,Claude固定出口',
-  'DOMAIN-SUFFIX,claude.dev,Claude固定出口',
-  'DOMAIN-SUFFIX,clau.de,Claude固定出口',
-  'DOMAIN-SUFFIX,claudeusercontent.com,Claude固定出口',
   'DOMAIN-SUFFIX,datadoghq.com,Claude固定出口',
-  'DOMAIN-SUFFIX,claudemcpcontent.com,Claude固定出口',
   'DOMAIN,api-iam.intercom.io,Claude固定出口',
   'DOMAIN,nexus-websocket-a.intercom.io,Claude固定出口',
   'DOMAIN,anthropic.auth0.com,Claude固定出口',
@@ -2253,6 +2244,16 @@ const ROUTE = [
   'IP-ASN,401551,Claude固定出口,no-resolve',
   'PROCESS-NAME,claude.exe,Claude固定出口',
 ];
+
+function coveredByBlock(rule) {
+  const [type, host] = rule.split(',');
+  if (type !== 'DOMAIN' && type !== 'DOMAIN-SUFFIX') return false;
+  return BLOCK.some((block) => {
+    const [kind, domain] = block.split(',');
+    if (kind === 'DOMAIN-SUFFIX') return host === domain || host.endsWith('.' + domain);
+    return kind === 'DOMAIN' && type === 'DOMAIN' && host === domain;
+  });
+}
 
 function createRegionMatcher(groups) {
   const nameRules = {
@@ -2362,7 +2363,7 @@ function addClaudeRoute(config, pinnedNode, anthropicRules) {
     ...routeTargets,
     ...lanDirect,
     ...routeProcesses,
-    ...config['rules'],
+    ...config.rules.filter((rule) => !coveredByBlock(rule)),
   ];
   config['rules'] = [...new Set(mergedRules)];
 }
