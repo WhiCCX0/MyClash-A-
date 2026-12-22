@@ -3,11 +3,10 @@
 /**
  * 本仓库独有的测试断言。
  *
- * 不随上游 Test/ 同步（见 tools/sync-upstream.cjs 的 testFiles 列表），
- * 只在本仓库的脚本注入/加固需要额外守护时新增用例：
- * - 固定 DNS 列表与 fake-ip-filter 头部顺序
+ * 只写本仓库定制自身的预期；「其余部分与上游一致」由 compare.js 负责：
+ * - fake-ip-filter 头部顺序
  * - 拉斯维加斯节点归入美国组（精简版与全量版一致）
- * - isIpAddress 严格校验（拒绝越界 IPv4、接受方括号 IPv6）
+ * - 地区组未生成时，Claude 与 HY2 仍能按节点名识别地区
  * - 混合私有 + 公共 DNS 池：未被 policy 覆盖的节点域名保留 proxyServerDns 公共兜底
  *
  * 占位域名一律用 example.com / example.net，不写入任何真实机场域名或私有 DoH 凭据。
@@ -35,15 +34,14 @@ const exampleComNodes = () => [
   proxyNode('🇯🇵 日本 01', 'node2.example.com'),
 ];
 
-const expectedFallback = (api) => [PRIVATE_DOH, ...api.proxyServerDns];
+/** 公共兜底取自生成结果的 proxy-server-nameserver，不依赖脚本内部的常量名 */
+const publicFallback = (api) => api.main({ dns: {}, proxies: exampleComNodes() }).dns['proxy-server-nameserver'];
+const expectedFallback = (api) => [PRIVATE_DOH, ...publicFallback(api)];
 
 function runForkChecks(h, api) {
   h.section('本仓库守护项');
-  h.test('固定 default-nameserver / proxy-server-nameserver 与 fake-ip-filter 头部顺序', () => {
-    const out = api.main(fx.typicalSubscription());
-    h.assertDeep(out.dns['default-nameserver'], api.defaultDns);
-    h.assertDeep(out.dns['proxy-server-nameserver'], api.proxyServerDns);
-    const f = out.dns['fake-ip-filter'];
+  h.test('fake-ip-filter 头部顺序', () => {
+    const f = api.main(fx.typicalSubscription()).dns['fake-ip-filter'];
     h.assertEqual(f[0], 'rule-set:private');
     h.assertEqual(f[1], 'rule-set:fakeip_filter');
   });
@@ -65,16 +63,6 @@ function runForkChecks(h, api) {
       '拉斯维加斯节点应进入美国组而不是其他节点',
     );
   });
-  h.test('isIpAddress 严格校验 0-255 与方括号 IPv6', () => {
-    h.assert(api.isIpAddress('10.0.0.1'));
-    h.assert(api.isIpAddress('255.255.255.255'));
-    h.assert(api.isIpAddress('[2001:db8::1]'));
-    h.assert(api.isIpAddress('::1'));
-    h.assert(!api.isIpAddress('999.999.999.999'));
-    h.assert(!api.isIpAddress('10.0.0.256'));
-    h.assert(!api.isIpAddress('10.0.0'));
-    h.assert(!api.isIpAddress('hk1.example.com'));
-  });
 
   h.section('本仓库守护项 · 混合私有 + 公共 DNS 兜底');
   h.test('混合池：未被 policy 覆盖的节点域名同时含私有 DoH 与 proxyServerDns', () => {
@@ -88,7 +76,7 @@ function runForkChecks(h, api) {
     };
     const policy = api.main(cfg).dns['proxy-server-nameserver-policy'];
     h.assertDeep(policy['.example.com'], expectedFallback(api), '混合池下未覆盖的节点域名应补齐公共兜底');
-    for (const dns of api.proxyServerDns) {
+    for (const dns of publicFallback(api)) {
       h.assert(policy['.example.com'].includes(dns), '兜底应包含 proxyServerDns 条目 ' + dns);
     }
   });

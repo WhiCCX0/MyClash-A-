@@ -5,10 +5,11 @@
 
 ## 本仓库（WhiCCX0/MyClash-A-）维护须知：先读这一节
 
-- **这些文件是自动生成的，不要手改**：`Script/Script.js`、`Script/mihomoScript.js`、`Config/*.yaml`、`Test/` 下除 `Test/package*.json`、`Test/lib/es2020-check.js`、`Test/fork/` 以外的文件。每天由 `.github/workflows/sync-myclash.yml` 调 `tools/sync-upstream.cjs` 按上游同一提交重新生成，手改会在下次同步被覆盖。
-- **要改本仓库的定制，改这里**：Claude 分流与全局拦截表 → `tools/claude-route.cjs`（`BLOCK` / `ROUTE` / `addClaudeRoute`）；Gemini Web → `tools/gemini-route.cjs`；HY2 组 → `tools/hy2-group.cjs`；对上游源码的加固与测试文件差异 → `tools/sync-upstream.cjs`；可调参数 → `claude-route.json`、`gemini-route.json`。改完后重新生成两份脚本一起提交（或推到 main 让同步工作流重建）。
-- **改完必跑**：`node tools/test-claude.cjs`、`node tools/test-gemini.cjs`、`npm ci --prefix Test && node Test/run-tests.js`（含 ES2020 与 QuickJS 检查），以及 CI 里的 prettier 格式检查（版本锁在 `Test/package.json`，装好后用 `Test/node_modules/.bin/prettier --check`）。
-- **同步失败的常见原因**：上游改了脚本或测试结构，`tools/sync-upstream.cjs` 里的锚点对不上就会整次失败、不发布（这是有意的，不要改成静默跳过）；修锚点即可。
+- **这些文件是自动生成的，不要手改**：`Script/Script.js`、`Script/mihomoScript.js`、`Config/*.yaml`。每天由 `.github/workflows/sync-myclash.yml` 调 `tools/sync-upstream.cjs` 按上游同一提交重新生成，手改会在下次同步被覆盖。`Test/` 由本仓库自己维护，不再从上游同步。
+- **要改本仓库的定制，改这里**：Claude 分流与全局拦截表 → `tools/claude-route.cjs`（`BLOCK` / `ROUTE` / `addClaudeRoute`）；Gemini Web → `tools/gemini-route.cjs`；HY2 组 → `tools/hy2-group.cjs`；节点 DNS 公共兜底 → `tools/dns-fallback.cjs`；节点地区判断 → `tools/node-region.cjs`；可调参数 → `claude-route.json`、`gemini-route.json`。改完后重新生成两份脚本一起提交（或推到 main 让同步工作流重建）。
+- **定制只附加，不改写上游源码**：所有定制都在上游 `main()` 算完结果后处理，只读订阅与生成结果。不要按原文替换上游源码，也尽量不要引用上游内部的函数或变量名（现在只借用 `selectBaseOption`、`urlTestBaseOption`、`iconBaseUrl`、`ruleSetBaseUrl`）。`tools/sync-upstream.cjs` 会核对：去掉附加内容后必须与上游源码逐字一致，否则构建失败。
+- **改完必跑**：`node tools/test-claude.cjs`、`node tools/test-gemini.cjs`、`npm ci --prefix Test && node Test/run-tests.js`（含定制版与上游原版对比、ES2020 与 QuickJS 检查，见 `Test/README.md`），以及 CI 里的 prettier 格式检查（版本锁在 `Test/package.json`，装好后用 `Test/node_modules/.bin/prettier --check`）。
+- **同步失败的常见原因**：上游改了脚本文件名（改 `tools/sync-upstream.cjs` 的 `upstreamSourceOf`）、改了上面借用的名字，或对比发现定制版与上游原版有预期外的差异。失败时整次不发布（这是有意的，不要改成静默跳过）。
 - **下文的图标章节**是从上游 AGENT.md 带来的副本，图标本身由上游维护，脚本引用的是上游 CDN（以生成脚本里的 `iconBaseUrl` 为准）；图标相关以 [上游 AGENT.md](https://github.com/AIsouler/MyClash/blob/main/AGENT.md) 为准，本节以外的数字与链接可能已落后上游。
 
 - **导航**
@@ -34,7 +35,7 @@
 | 引用格式                         | `https://cdn.jsdmirror.com/gh/AIsouler/MyClash@main/Icons/svg/<Name>.svg`；**JS 脚本里前缀已提为 `iconBaseUrl`**，写成 `` `${iconBaseUrl}<Name>.svg` ``；YAML 不支持变量，仍写全量                                                               |
 | 引用位置                         | `Script/mihomoScript.js`（48）、`Script/Script.js`（27）、`Config/mihomoConfig.yaml`（38）、`Config/mihomoConfigLite.yaml`（19）（共 132 处）                                                                                                    |
 | 规则集引用                       | 脚本里已提为 `const ruleSetBaseUrl`（`…/gh/appshubcc/bett-rules@meta/geo/`），写成 `` `${ruleSetBaseUrl}geosite/<name>.mrs` ``；`path-in-bundle` 是包内本地路径，与之无关；少数第三方规则集（Emby / emos / cn-additional）仓库不同，仍写全量 URL |
-| 回归测试                         | `node Test/run-tests.js`（改过脚本必跑，当前 203 项；含 ES2020 语法检查与 QuickJS 实跑 `main()`）                                                                                                                                                |
+| 回归测试                         | `node Test/run-tests.js`（改过脚本必跑；含与上游原版对比、ES2020 语法检查与 QuickJS 实跑 `main()`）                                                                                                                                              |
 | DNS 处理流程文档                 | `Docs/DNSProcessingFlow.md`（上游流程图 + 本仓库混合私有 / 公共 DNS 兜底差异说明）                                                                                                                                                               |
 
 ---
@@ -841,7 +842,7 @@ Start-Process -FilePath "<python.exe>" -ArgumentList '-m','http.server','8765','
 - 与参考图比：`Icons/png/<Name>.png` 同尺寸渲染后逐像素/逐行比色。
 - 铺满复核：新文件渲染后测可见盒，**最长边应正好 100%（1024）**，另一方向按比例、居中。
 - 改过脚本/配置：`node Test/run-tests.js` 必须全绿。
-- 收尾：删掉所有临时脚本/校验页/中间产物（用户明确要求过），`Test/` 只应保留 `lib/ node_modules/ suites/ package.json package-lock.json README.md run-tests.js`。
+- 收尾：删掉所有临时脚本/校验页/中间产物（用户明确要求过），`Test/` 只应保留 `fork/ lib/ node_modules/ package.json package-lock.json README.md run-tests.js`。
 
 ---
 
