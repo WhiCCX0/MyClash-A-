@@ -194,8 +194,11 @@ function runForkChecks(h, api) {
   });
   h.test('本地回环（无 listen）不算公共 DNS：纯私有保持纯净，混合池仍补公共兜底', () => {
     const loopback = 'udp://127.0.0.1:5353';
+    // 回环条目本身由上游剔除，这里只看本仓库补的兜底
     const policyOf = (dns) =>
-      api.main({ dns, proxies: exampleComNodes() }).dns['proxy-server-nameserver-policy']['.example.com'];
+      api
+        .main({ dns, proxies: exampleComNodes() })
+        .dns['proxy-server-nameserver-policy']['.example.com'].filter((item) => item !== loopback);
 
     h.assertDeep(policyOf({ nameserver: [loopback, PRIVATE_DOH] }), [PRIVATE_DOH], '回环 + 纯私有不应掺入公共兜底');
     h.assertDeep(
@@ -208,6 +211,65 @@ function runForkChecks(h, api) {
       expectedFallback(api),
       '仅回环 psn 应退看 nameserver 并补齐公共兜底',
     );
+  });
+  h.test('回环的各种写法都不算公共 DNS', () => {
+    for (const loopback of [
+      'localhost:53',
+      '127.0.0.53',
+      'udp://[::1]:5353',
+      'udp://[0:0:0:0:0:0:0:1]:53',
+      'udp://[::ffff:127.0.0.1]:5353',
+      'udp://[::ffff:7f00:1]:5353',
+    ]) {
+      const cfg = { dns: { nameserver: [loopback, PRIVATE_DOH] }, proxies: exampleComNodes() };
+      const resolvers = api.main(cfg).dns['proxy-server-nameserver-policy']['.example.com'];
+      h.assertDeep(
+        resolvers.filter((item) => item !== loopback),
+        [PRIVATE_DOH],
+        loopback + ' 不应触发公共兜底',
+      );
+    }
+  });
+  h.test('订阅单独指定过的节点与未指定的同后缀节点：指定的保持原样，未指定的补齐兜底', () => {
+    const cfg = {
+      dns: {
+        nameserver: [PRIVATE_DOH, PUBLIC_DNS],
+        'proxy-server-nameserver-policy': { 'node1.example.com': [PRIVATE_DOH] },
+      },
+      proxies: exampleComNodes(),
+    };
+    const policy = api.main(cfg).dns['proxy-server-nameserver-policy'];
+    h.assertDeep(policy['node1.example.com'], [PRIVATE_DOH], '订阅指定的节点不得掺入公共 DNS');
+    h.assertDeep(
+      policy['node2.example.com'] || policy['.example.com'],
+      expectedFallback(api),
+      '未指定的节点应补齐公共兜底',
+    );
+  });
+  h.test('同后缀节点全部由订阅指定时，保持上游合并后的写法，不添加多余条目', () => {
+    const cfg = {
+      dns: {
+        nameserver: [PRIVATE_DOH, PUBLIC_DNS],
+        'proxy-server-nameserver-policy': {
+          'node1.example.com': [PRIVATE_DOH],
+          'node2.example.com': [PRIVATE_DOH],
+        },
+      },
+      proxies: exampleComNodes(),
+    };
+    h.assertDeep(api.main(cfg).dns['proxy-server-nameserver-policy'], { '.example.com': [PRIVATE_DOH] });
+  });
+  h.test('订阅条目指向本地监听而被上游丢弃时，该节点按未指定处理并补齐兜底', () => {
+    const cfg = {
+      dns: {
+        listen: '0.0.0.0:7874',
+        nameserver: [PRIVATE_DOH, PUBLIC_DNS],
+        'proxy-server-nameserver-policy': { 'node1.example.com': ['udp://127.0.0.1:7874', PRIVATE_DOH] },
+      },
+      proxies: [proxyNode('🇭🇰 香港 01', 'node1.example.com')],
+    };
+    const policy = api.main(cfg).dns['proxy-server-nameserver-policy'];
+    h.assertDeep(policy['node1.example.com'], expectedFallback(api));
   });
 }
 

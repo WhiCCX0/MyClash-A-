@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const { patch, parseAnthropicSource } = require('./claude-route.cjs');
+const { patchNodeDnsFallback } = require('./dns-fallback.cjs');
 const { parseGeminiConfig, patchGemini } = require('./gemini-route.cjs');
 const files = ['Script/mihomoScript.js', 'Script/Script.js'];
 // 本仓库发布文件名 → 上游源文件名。上游 2026-12-20（9fbf8ce）把精简版 Script.js 改名为 mihomoScriptLite.js；
@@ -91,161 +92,6 @@ async function get(url, fetchImpl = fetch) {
   }
 }
 
-// 幂等标记：只有加固后的源码才会出现的**整条核心语句**（含前缀关键字与结尾分号），
-// 而不是裸标识符或正则内部片段 —— 上游日后在别处引入同名变量或同段正则文本时，不会被误判为「已加固」。
-// 这三条语句各自都短于 printWidth（120），Prettier 只会重排外层赋值换行、不会拆开语句本身。
-const HARDENED_IS_IP_MARKER =
-  'if (/^(?:(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$/.test(host))';
-const HARDENED_SIMPLIFY_MARKER =
-  "const twoLevelTld = /^(?:co|com|net|org|gov|edu|ac|ne|or)\\.[a-z]{2}$/.test(parts.slice(-2).join('.'));";
-const HARDENED_NODE_DNS_MARKER =
-  'const fallbackNodeDns = hasPublicProxyDns ? [...new Set([...privateDNS, ...proxyServerDNS])] : privateDNS;';
-// 上游 2026-12-18/19 重构后（privateDns / proxyServerDns / toNonEmptyList / isLocalListenTarget 命名）的同一加固。
-const HARDENED_NODE_DNS_MARKER_V2 =
-  'const fallbackNodeDns = hasPublicProxyDns ? [...new Set([...privateDns, ...proxyServerDns])] : privateDns;';
-// 上游 2026-12-18 起自带严格的 isIpAddress（IPv4 每段 0-255、IPv6 完整校验），无需再替换。
-const UPSTREAM_STRICT_IS_IP_MARKER =
-  'return octets.length === 4 && octets.every((octet) => /^(?:0|[1-9]\\d{0,2})$/.test(octet) && Number(octet) <= 255);';
-
-// Harden upstream helper edge cases (strict IPv4/IPv6 check, 2-level public suffix DNS policy,
-// mixed private/public node DNS pool keeps a public fallback).
-// 每项加固都幂等：已加固（命中上面的标记）则跳过；未加固时必须命中上游锚点，
-// 锚点缺失（或替换后标记仍不出现）一律抛错，禁止静默跳过导致加固悄悄失效。
-function hardenUpstreamSource(source) {
-  if (typeof source !== 'string') throw Error('Invalid upstream source');
-  let out = source;
-
-  // 1. Tighten isIpAddress to validate 0-255 IPv4 octets and bracketed IPv6 literals.
-  const oldIsIp = [
-    'function isIpAddress(server) {',
-    "  return /^\\d{1,3}(\\.\\d{1,3}){3}$/.test(server) || server.includes(':');",
-    '}',
-  ].join('\n');
-  const newIsIp = [
-    'function isIpAddress(server) {',
-    "  const host = String(server).replace(/^\\[|\\]$/g, '');",
-    '  if (/^(?:(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$/.test(host)) {',
-    '    return true;',
-    '  }',
-    "  return host.includes(':') && /^[0-9a-fA-F:.%]+$/.test(host);",
-    '}',
-  ].join('\n');
-  // 上游已改为严格校验时直接沿用上游实现（比本仓库旧加固更严格）。
-  if (!out.includes(HARDENED_IS_IP_MARKER) && !out.includes(UPSTREAM_STRICT_IS_IP_MARKER)) {
-    if (!out.includes(oldIsIp)) throw Error('Upstream anchor missing: isIpAddress');
-    out = out.replace(oldIsIp, () => newIsIp);
-    if (!out.includes(HARDENED_IS_IP_MARKER)) throw Error('Hardening not applied: isIpAddress');
-  }
-
-  // 2. Guard simplifyDomainPolicy against collapsing 2-level public suffixes (.co.uk, .com.cn) or trailing dots.
-  const oldSimplify = [
-    "    const parts = domain.split('.');",
-    '',
-    '    if (parts.length < 3) {',
-    '      groups.set(`keep:${domain}`, [{ domain, dns, dnsKey }]);',
-    '      continue;',
-    '    }',
-    '',
-    "    const suffix = parts.slice(-2).join('.');",
-  ].join('\n');
-  const newSimplify = [
-    "    const normalizedDomain = domain.replace(/\\.+$/, '').toLowerCase();",
-    "    const parts = normalizedDomain.split('.').filter(Boolean);",
-    "    const twoLevelTld = /^(?:co|com|net|org|gov|edu|ac|ne|or)\\.[a-z]{2}$/.test(parts.slice(-2).join('.'));",
-    '    const minParts = twoLevelTld ? 4 : 3;',
-    '',
-    '    if (parts.length < minParts) {',
-    '      groups.set(`keep:${domain}`, [{ domain, dns, dnsKey }]);',
-    '      continue;',
-    '    }',
-    '',
-    "    const suffix = parts.slice(twoLevelTld ? -3 : -2).join('.');",
-  ].join('\n');
-  if (!out.includes(HARDENED_SIMPLIFY_MARKER)) {
-    if (!out.includes(oldSimplify)) throw Error('Upstream anchor missing: simplifyDomainPolicy');
-    out = out.replace(oldSimplify, () => newSimplify);
-    if (!out.includes(HARDENED_SIMPLIFY_MARKER)) throw Error('Hardening not applied: simplifyDomainPolicy');
-  }
-
-  // 3. Keep a public fallback for node domains when the subscription's node DNS pool mixes private and public DNS.
-  // 命中 proxy-server-nameserver-policy 的节点域名不会回退到 proxy-server-nameserver；
-  // 若原池是「限定作用域的私有 DoH + 公共 DNS」，只写私有 DNS 会让常规节点解析全部失败（私有 DoH 返回 REFUSED）。
-  const oldNodeDns = [
-    '  if (privateDNS.length > 0) {',
-    '    const coveredPatterns = Object.keys(nodeDomainPolicies);',
-    '    for (const domain of proxyDomains) {',
-    '      if (!coveredPatterns.some((pattern) => matchDomainPattern(pattern, domain))) {',
-    '        nodeDomainPolicies[domain] = privateDNS;',
-    '      }',
-    '    }',
-    '  }',
-  ].join('\n');
-  const newNodeDns = [
-    '  if (privateDNS.length > 0) {',
-    '    // 本仓库加固：原订阅的节点解析池混配「限定作用域私有 DoH + 公共 DNS」时，',
-    '    // 命中 policy 的节点域名不会回退到 proxy-server-nameserver，故补齐公共兜底 DNS。',
-    '    // psn 只由本地监听条目构成时，真实解析链是 listen → nameserver，故先剔除本地监听再回退 nameserver。',
-    '    const nonLocalPsn = proxyServerNameservers.filter((dns) => !isLocalListenDns(stripDnsSuffix(dns), listen));',
-    '    const effectiveProxyDnsPool =',
-    "      nonLocalPsn.length > 0 ? nonLocalPsn : toDnsList(originalDnsConfig['nameserver']);",
-    '    const hasPublicProxyDns = effectiveProxyDnsPool.some((dns) => {',
-    '      const normalized = stripDnsSuffix(dns);',
-    '      return normalized.length > 0 && !isLocalListenDns(normalized, listen) && isCommonDns(normalized);',
-    '    });',
-    '    const fallbackNodeDns = hasPublicProxyDns ? [...new Set([...privateDNS, ...proxyServerDNS])] : privateDNS;',
-    '    const coveredPatterns = Object.keys(nodeDomainPolicies);',
-    '    for (const domain of proxyDomains) {',
-    '      if (!coveredPatterns.some((pattern) => matchDomainPattern(pattern, domain))) {',
-    '        nodeDomainPolicies[domain] = fallbackNodeDns;',
-    '      }',
-    '    }',
-    '  }',
-  ].join('\n');
-  // 上游 2026-12-18/19 重构后的同一代码块：变量改名为 privateDns / proxyServerDns，
-  // 列表归一化改用 toNonEmptyList，本地监听判定改用 isLocalListenTarget(parseDnsAddress(..), listen)。
-  // 上游 2026-12-22 起 isCommonDns 把本地回环也算作「应过滤」，但回环不是公共 DNS：
-  // 这里一并当作本地地址剔除，避免「回环 + 纯私有 DNS」被误判为混合池而掺入公共兜底。
-  const oldNodeDnsV2 = oldNodeDns.split('privateDNS').join('privateDns');
-  const newNodeDnsV2 = [
-    '  if (privateDns.length > 0) {',
-    '    // 本仓库加固：原订阅的节点解析池混配「限定作用域私有 DoH + 公共 DNS」时，',
-    '    // 命中 policy 的节点域名不会回退到 proxy-server-nameserver，故补齐公共兜底 DNS。',
-    '    // psn 只由本地监听条目构成时，真实解析链是 listen → nameserver，故先剔除本地监听再回退 nameserver。',
-    '    const isLocalDns = (dns) => {',
-    '      const target = parseDnsAddress(dns);',
-    '      return isLoopbackHost(target.host) || isLocalListenTarget(target, listen);',
-    '    };',
-    '    const nonLocalPsn = proxyServerNameservers.filter((dns) => !isLocalDns(dns));',
-    '    const effectiveProxyDnsPool =',
-    "      nonLocalPsn.length > 0 ? nonLocalPsn : toNonEmptyList(originalDnsConfig['nameserver']);",
-    '    const hasPublicProxyDns = effectiveProxyDnsPool.some((dns) => {',
-    '      const normalized = stripDnsSuffix(dns);',
-    '      return normalized.length > 0 && !isLocalDns(normalized) && isCommonDns(normalized, listen);',
-    '    });',
-    '    const fallbackNodeDns = hasPublicProxyDns ? [...new Set([...privateDns, ...proxyServerDns])] : privateDns;',
-    '    const coveredPatterns = Object.keys(nodeDomainPolicies);',
-    '    for (const domain of proxyDomains) {',
-    '      if (!coveredPatterns.some((pattern) => matchDomainPattern(pattern, domain))) {',
-    '        nodeDomainPolicies[domain] = fallbackNodeDns;',
-    '      }',
-    '    }',
-    '  }',
-  ].join('\n');
-  if (!out.includes(HARDENED_NODE_DNS_MARKER) && !out.includes(HARDENED_NODE_DNS_MARKER_V2)) {
-    if (out.includes(oldNodeDns)) {
-      out = out.replace(oldNodeDns, () => newNodeDns);
-      if (!out.includes(HARDENED_NODE_DNS_MARKER)) throw Error('Hardening not applied: node DNS fallback block');
-    } else if (out.includes(oldNodeDnsV2)) {
-      out = out.replace(oldNodeDnsV2, () => newNodeDnsV2);
-      if (!out.includes(HARDENED_NODE_DNS_MARKER_V2)) throw Error('Hardening not applied: node DNS fallback block');
-    } else {
-      throw Error('Upstream anchor missing: node DNS fallback block');
-    }
-  }
-
-  return out;
-}
-
 // 替换可识别的上游头注释；不认识的保留原样。
 function applyForkHeader(source, file, upstreamSha) {
   const versions = {
@@ -316,7 +162,7 @@ const FORK_MINIMAL_ASSERTION = `      // 本仓库注入了 Claude/Gemini 分流
         \`极简国内外分流模式策略组应仅保留 \${expectedNames.join('、')}（剔除本仓库注入的 Claude/Gemini 组）\`,
       );`;
 
-// 本仓库加固（hardenUpstreamSource 第 3 项）：原订阅的节点解析池混配「限定作用域私有 DoH + 公共 DNS」时，
+// 本仓库节点 DNS 兜底（tools/dns-fallback.cjs）：原订阅的节点解析池混配「限定作用域私有 DoH + 公共 DNS」时，
 // 未被 policy 覆盖的节点域名会补齐 proxyServerDns 公共兜底。上游这两处断言按「纯私有 DNS」书写，
 // 与本仓库行为冲突，这里按本仓库行为改写并保留原断言语图：
 // 订阅自带的公共 DNS 不进 policy、私有 DNS 不带 # 后缀、压缩与覆盖判定不变。
@@ -350,7 +196,7 @@ const FORK_MIXED_POOL_NS_ASSERTION = `    const policy = api.main(cfg).dns['prox
     ]);`;
 
 // 上游 dns_test 场景三：psn 只有本地监听，真实解析链退到 nameserver，而 nameserver 混配公共 223.5.5.5 与私有 DoH。
-// 按本仓库加固第 3 项，改写后的节点域名会补齐 proxyServerDns 公共兜底，这里按本仓库行为改写期望值。
+// 按本仓库节点 DNS 兜底，改写后的节点域名会补齐 proxyServerDns 公共兜底，这里按本仓库行为改写期望值。
 const FORK_DNS_TEST_CASE3_ASSERTION = `    // forkMixedPoolFallbackCase3：nameserver 混配公共 + 私有 DNS，补齐 proxyServerDns 公共兜底
     const fallbackCase3 = [private1, private2, ...api.proxyServerDns];
     h.assertDeep(out.dns['proxy-server-nameserver-policy'], {
@@ -539,8 +385,8 @@ async function main() {
     const rawSource = await get(
       'https://raw.githubusercontent.com/AIsouler/MyClash/' + meta.sha + '/' + upstreamSourceOf[file],
     );
-    const hardened = hardenUpstreamSource(rawSource);
-    const patched = patchGemini(patch(hardened, cfg.node_name, anthropicRules), geminiCfg);
+    const withDnsFallback = patchNodeDnsFallback(rawSource);
+    const patched = patchGemini(patch(withDnsFallback, cfg.node_name, anthropicRules), geminiCfg);
     const built = applyForkHeader(patched, file, meta.sha);
     return [file, built];
   });
@@ -582,7 +428,6 @@ module.exports = {
   applyTestDeltas,
   testFiles,
   configFiles,
-  hardenUpstreamSource,
   normalizeConfigSource,
   parseClaudeConfig,
   get,
