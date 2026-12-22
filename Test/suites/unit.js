@@ -5,7 +5,11 @@ const { withOptions } = require('../lib/options');
 /**
  * 纯函数单元测试，四个脚本共用。
  * 覆盖：matchDomainPattern / getMatchedNodeGroups / toMatchableName / normalizeProxyName /
- *      buildCustomGroup / fixDialerProxy / applyHostsToProxies / stripDnsSuffix / isIpAddress / simplifyDomainPolicy
+ *      buildCustomGroup / fixDialerProxy / applyHostsToProxies / stripDnsSuffix / isIpAddress /
+ *      isLoopbackHost / isCommonDns / simplifyDomainPolicy
+ *
+ * @param {object} h 测试执行器（Harness 实例）
+ * @param {object} api 已加载脚本导出的符号集合
  */
 function runUnitTests(h, api) {
   h.section('单元测试 · matchDomainPattern（域名规则匹配）');
@@ -240,6 +244,90 @@ function runUnitTests(h, api) {
       '',
     ]) {
       h.assert(!api.isIpAddress(value), `${JSON.stringify(value)} 不应识别为 IP`);
+    }
+  });
+
+  h.section('单元测试 · isLoopbackHost（回环地址识别，入参为解析归一化后的 host）');
+  h.test('回环地址识别：localhost / 127.0.0.0/8 / ::1 / IPv4 映射', () => {
+    for (const value of [
+      'localhost',
+      '127.0.0.1',
+      '127.0.0.2',
+      '127.255.255.255',
+      '::1',
+      '::ffff:127.0.0.1',
+      '::ffff:127.0.0.2',
+      '::ffff:127.255.255.255',
+      '0:0:0:0:0:ffff:127.0.0.1',
+      '0::ffff:127.0.0.1',
+      '0:0::ffff:127.0.0.2',
+      '0000:0000:0000:0000:0000:ffff:127.0.0.1',
+      '::ffff:7f00:1',
+      '::1%lo',
+      '::ffff:127.0.0.1%lo',
+    ]) {
+      h.assert(api.isLoopbackHost(value), `${JSON.stringify(value)} 应识别为回环地址`);
+    }
+  });
+  h.test('非回环或 mihomo 不支持的形式拒绝识别', () => {
+    for (const value of [
+      'example.com',
+      'localhost.',
+      'foo.localhost',
+      'localhost.localdomain',
+      '127.0.0.256',
+      '127.0.0.01',
+      '127.0.0',
+      '127.0.0.1.1',
+      '127.0.0.1:53',
+      '127.0.0.1%lo',
+      '128.0.0.1',
+      '0.0.0.0',
+      '::',
+      '::2',
+      '::1%',
+      '::127.0.0.1',
+      '::ffff:128.0.0.1',
+      '::ffff:127.0.0.256',
+      '::ffff:7f0:1',
+      '::ffff:7f00:10000',
+      '',
+    ]) {
+      h.assert(!api.isLoopbackHost(value), `${JSON.stringify(value)} 不应识别为回环地址`);
+    }
+  });
+
+  h.section('单元测试 · isCommonDns（公共 DNS / 本地 DNS 过滤）');
+  const noListen = { host: '', port: '' };
+  const nonLoopbackListen = { host: '10.0.0.1', port: '7874' };
+  h.test('system、常见公共 DNS、本地回环与本地监听判定为需过滤', () => {
+    for (const value of [
+      'system',
+      'system://',
+      '223.5.5.5',
+      'https://dns.alidns.com/dns-query',
+      'https://[2a09:0:0:0:0:0:0:0]/dns-query',
+      'udp://127.0.0.1:5353',
+      'udp://127.0.0.2:5353',
+      'udp://[::1]:5353',
+      'udp://[0:0:0:0:0:0:0:1]:5353',
+      'udp://localhost:5353',
+      'udp://[::ffff:127.0.0.1]:5353',
+      'udp://[::ffff:7f00:1]:5353',
+    ]) {
+      h.assert(api.isCommonDns(value, noListen), `${JSON.stringify(value)} 应判定为需过滤`);
+    }
+    h.assert(api.isCommonDns('udp://10.0.0.1:7874', nonLoopbackListen), '与 listen host/port 一致的 DNS 应过滤');
+  });
+  h.test('空值、私有 DNS 与非匹配的本地监听地址不做过滤', () => {
+    for (const value of [
+      '',
+      null,
+      'https://private.example.org/alidns/dns-query',
+      'https://private.example.org/dns-query?tag=doh.pub',
+      'udp://10.0.0.1:5353',
+    ]) {
+      h.assert(!api.isCommonDns(value, nonLoopbackListen), `${JSON.stringify(value)} 不应判定为需过滤`);
     }
   });
 

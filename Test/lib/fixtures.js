@@ -145,13 +145,14 @@ function emptySubscription() {
   return { proxies: [] };
 }
 
-/** 全部为会被过滤的节点（信息节点 + rematch 类型），开启过滤时会全部被剔除 */
+/** 全部为会被过滤的节点（信息节点 + rematch / dns 类型），开启过滤时会全部被剔除 */
 function allFilteredSubscription() {
   return {
     proxies: [
       { name: '官方网站', type: 'ss', server: '2.2.2.1', port: 443, cipher: 'aes-256-gcm', password: 'x' },
       { name: '剩余流量', type: 'ss', server: '2.2.2.2', port: 443, cipher: 'aes-256-gcm', password: 'x' },
       { name: 'REMATCH', type: 'rematch' },
+      { name: 'DNS', type: 'dns' },
     ],
   };
 }
@@ -288,7 +289,11 @@ function nowhereBackendSubscription() {
   };
 }
 
-/** 逐字符插入零宽空格 U+200B，模拟部分机场对节点名的处理 */
+/**
+ * 逐字符插入零宽空格 U+200B，模拟部分机场对节点名的处理
+ *
+ * @param {string} name 原始节点名称
+ */
 function withInvisibleChars(name) {
   return name.split('').join('\u200B');
 }
