@@ -12,6 +12,7 @@ const {
   parseClaudeConfig,
   buildScript,
   get,
+  main: syncUpstreamMain,
 } = require('./sync-upstream.cjs');
 
 function matchesDomainRule(rule, host) {
@@ -538,6 +539,152 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   await assert.rejects(() => get('https://example.com/missing.js', mock404), /HTTP 404/);
   assert.equal(calls404, 1, 'HTTP 404 client error must fail fast without retrying');
   console.log('PASS sync-upstream HTTP guardrails');
+
+  // Async unit tests for sync-upstream main() parallel Wave 2 & atomic disk writes
+  const testSha = 'a'.repeat(40);
+  const rawBase = 'https://raw.githubusercontent.com/AIsouler/MyClash/' + testSha + '/';
+  const expectedWave2Urls = [
+    rawBase + 'Script/mihomoScript.js',
+    rawBase + 'Script/mihomoScriptLite.js',
+    rawBase + 'Config/mihomoConfig.yaml',
+    rawBase + 'Config/mihomoConfigLite.yaml',
+  ];
+  const upstreamScriptFixture = [
+    '/**',
+    ' * mihomo配置覆写脚本',
+    ' * 原作者：AIsouler',
+    ' */',
+    "const selectBaseOption = { type: 'select' };",
+    "const iconBaseUrl = '';",
+    'function main(config) {',
+    '  const newConfig = {};',
+    "  newConfig['proxy-groups'] = [];",
+    "  newConfig['rules'] = [];",
+    '  return newConfig;',
+    '}',
+    '',
+  ].join('\n');
+  const upstreamConfigFixture = 'proxy-groups:\n  - name: 默认代理\nrules:\n  - MATCH,默认代理\n';
+  const mockReadFileSync = (file) => {
+    if (file === 'claude-route.json') return JSON.stringify({ node_name: '' });
+    if (file === 'gemini-route.json') return JSON.stringify({ in_users: ['gemini-01'], process_path_regex: '' });
+    throw Error('Unexpected readFileSync: ' + file);
+  };
+  const okResponse = (body) => ({ ok: true, status: 200, text: async () => body });
+
+  // 1) All 4 SHA-pinned URLs must dispatch concurrently in Wave 2 before any Wave 2 response resolves;
+  //    write order and log format must match original behavior.
+  {
+    const wave2Dispatched = [];
+    const wave2Deferred = [];
+    const writes = [];
+    const logs = [];
+    let releaseTimer;
+    const allDispatched = new Promise((resolve, reject) => {
+      releaseTimer = setTimeout(
+        () => reject(Error('Wave 2 did not dispatch all 4 SHA-pinned fetches concurrently')),
+        500,
+      );
+      wave2Deferred.releaseCheck = () => {
+        if (wave2Dispatched.length === expectedWave2Urls.length) {
+          clearTimeout(releaseTimer);
+          resolve();
+        }
+      };
+    });
+
+    const mockFetch = async (url) => {
+      if (url === 'https://api.github.com/repos/AIsouler/MyClash/commits/main') {
+        return okResponse(JSON.stringify({ sha: testSha }));
+      }
+      if (url === 'https://raw.githubusercontent.com/v2fly/domain-list-community/master/data/anthropic') {
+        return okResponse(anthropicFixture);
+      }
+      assert.ok(expectedWave2Urls.includes(url), 'Unexpected Wave 2 URL: ' + url);
+      wave2Dispatched.push(url);
+      wave2Deferred.releaseCheck();
+      await allDispatched;
+      return okResponse(url.endsWith('.yaml') ? upstreamConfigFixture : upstreamScriptFixture);
+    };
+
+    await syncUpstreamMain({
+      fetchImpl: mockFetch,
+      readFileSync: mockReadFileSync,
+      writeFileSync: (file, content) => writes.push([file, content]),
+      log: (msg) => logs.push(msg),
+    });
+
+    assert.deepEqual(wave2Dispatched, expectedWave2Urls, 'All 4 SHA-pinned URLs must be dispatched in Wave 2');
+    assert.deepEqual(
+      writes.map(([file]) => file),
+      ['Script/mihomoScript.js', 'Script/Script.js', 'Config/mihomoConfig.yaml', 'Config/mihomoConfigLite.yaml'],
+      'Write order must remain scripts first, then config templates',
+    );
+    assert.deepEqual(logs, [
+      'Anthropic canonical rules: ' + parsed.length,
+      'Script/mihomoScript.js built at ' + testSha,
+      'Script/Script.js built at ' + testSha,
+      'Config/mihomoConfig.yaml synced at ' + testSha,
+      'Config/mihomoConfigLite.yaml synced at ' + testSha,
+    ]);
+  }
+
+  // 2) A configFiles fetch failure must reject main() with zero writeFileSync calls.
+  {
+    const writes = [];
+    const mockFetchFail = async (url) => {
+      if (url === 'https://api.github.com/repos/AIsouler/MyClash/commits/main') {
+        return okResponse(JSON.stringify({ sha: testSha }));
+      }
+      if (url === 'https://raw.githubusercontent.com/v2fly/domain-list-community/master/data/anthropic') {
+        return okResponse(anthropicFixture);
+      }
+      if (url === rawBase + 'Config/mihomoConfigLite.yaml') {
+        return { ok: false, status: 404, text: async () => '' };
+      }
+      return okResponse(url.endsWith('.yaml') ? upstreamConfigFixture : upstreamScriptFixture);
+    };
+    await assert.rejects(
+      () =>
+        syncUpstreamMain({
+          fetchImpl: mockFetchFail,
+          readFileSync: mockReadFileSync,
+          writeFileSync: (file, content) => writes.push([file, content]),
+          log: () => {},
+        }),
+      /HTTP 404/,
+    );
+    assert.equal(writes.length, 0, 'Fetch failure on configFiles must perform zero writes');
+  }
+
+  // 3) A configFiles transform failure must reject main() with zero writeFileSync calls.
+  {
+    const writes = [];
+    const mockFetchBadYaml = async (url) => {
+      if (url === 'https://api.github.com/repos/AIsouler/MyClash/commits/main') {
+        return okResponse(JSON.stringify({ sha: testSha }));
+      }
+      if (url === 'https://raw.githubusercontent.com/v2fly/domain-list-community/master/data/anthropic') {
+        return okResponse(anthropicFixture);
+      }
+      if (url === rawBase + 'Config/mihomoConfigLite.yaml') {
+        return okResponse('<!DOCTYPE html><html>error</html>');
+      }
+      return okResponse(url.endsWith('.yaml') ? upstreamConfigFixture : upstreamScriptFixture);
+    };
+    await assert.rejects(
+      () =>
+        syncUpstreamMain({
+          fetchImpl: mockFetchBadYaml,
+          readFileSync: mockReadFileSync,
+          writeFileSync: (file, content) => writes.push([file, content]),
+          log: () => {},
+        }),
+      /Upstream config is not YAML/,
+    );
+    assert.equal(writes.length, 0, 'Transform failure on configFiles must perform zero writes');
+  }
+  console.log('PASS sync-upstream parallel wave & atomic writes');
 })().catch((err) => {
   console.error(err);
   process.exitCode = 1;

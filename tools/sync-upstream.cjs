@@ -120,47 +120,58 @@ function buildScript(rawSource, nodeName, anthropicRules, geminiCfg) {
   return built;
 }
 
-async function main() {
-  const cfg = parseClaudeConfig(JSON.parse(fs.readFileSync('claude-route.json', 'utf8')));
-  const geminiCfg = parseGeminiConfig(JSON.parse(fs.readFileSync('gemini-route.json', 'utf8')));
+async function main({
+  fetchImpl = fetch,
+  readFileSync = fs.readFileSync,
+  writeFileSync = fs.writeFileSync,
+  log = console.log,
+} = {}) {
+  const cfg = parseClaudeConfig(JSON.parse(readFileSync('claude-route.json', 'utf8')));
+  const geminiCfg = parseGeminiConfig(JSON.parse(readFileSync('gemini-route.json', 'utf8')));
   // Fetch upstream commit metadata and Anthropic canonical domain list concurrently.
   const [metaText, anthropicSource] = await Promise.all([
-    get('https://api.github.com/repos/AIsouler/MyClash/commits/main'),
-    get('https://raw.githubusercontent.com/v2fly/domain-list-community/master/data/anthropic'),
+    get('https://api.github.com/repos/AIsouler/MyClash/commits/main', fetchImpl),
+    get('https://raw.githubusercontent.com/v2fly/domain-list-community/master/data/anthropic', fetchImpl),
   ]);
   const meta = JSON.parse(metaText);
   if (!meta || typeof meta !== 'object' || !/^[a-f0-9]{40}$/.test(meta.sha)) {
     throw Error('Invalid upstream SHA');
   }
   const anthropicRules = parseAnthropicSource(anthropicSource);
-  console.log('Anthropic canonical rules: ' + anthropicRules.length);
+  log('Anthropic canonical rules: ' + anthropicRules.length);
 
-  // Fetch and build both upstream scripts concurrently.
-  const buildTasks = files.map(async (file) => {
-    const rawSource = await get(
-      'https://raw.githubusercontent.com/AIsouler/MyClash/' + meta.sha + '/' + upstreamSourceOf[file],
-    );
-    const built = buildScript(rawSource, cfg.node_name, anthropicRules, geminiCfg);
-    return [file, applyForkHeader(built, file, meta.sha)];
-  });
-  const builtEntries = await Promise.all(buildTasks);
+  // Fetch and transform all SHA-pinned upstream scripts and config templates in one parallel wave.
+  const [builtEntries, configEntries] = await Promise.all([
+    Promise.all(
+      files.map(async (file) => {
+        const rawSource = await get(
+          'https://raw.githubusercontent.com/AIsouler/MyClash/' + meta.sha + '/' + upstreamSourceOf[file],
+          fetchImpl,
+        );
+        const built = buildScript(rawSource, cfg.node_name, anthropicRules, geminiCfg);
+        return [file, applyForkHeader(built, file, meta.sha)];
+      }),
+    ),
+    Promise.all(
+      configFiles.map(async (file) => {
+        const rawSource = await get(
+          'https://raw.githubusercontent.com/AIsouler/MyClash/' + meta.sha + '/' + file,
+          fetchImpl,
+        );
+        return [file, normalizeConfigSource(rawSource, file)];
+      }),
+    ),
+  ]);
 
+  // Defer all disk writes until every fetch and in-memory transform succeeds.
   for (const [file, content] of builtEntries) {
-    fs.writeFileSync(file, content);
-    console.log(file + ' built at ' + meta.sha);
+    writeFileSync(file, content);
+    log(file + ' built at ' + meta.sha);
   }
 
-  // 配置模板单独取用，与脚本共用同一上游 SHA。
-  const configEntries = await Promise.all(
-    configFiles.map(async (file) => {
-      const rawSource = await get('https://raw.githubusercontent.com/AIsouler/MyClash/' + meta.sha + '/' + file);
-      return [file, normalizeConfigSource(rawSource, file)];
-    }),
-  );
-
   for (const [file, content] of configEntries) {
-    fs.writeFileSync(file, content);
-    console.log(file + ' synced at ' + meta.sha);
+    writeFileSync(file, content);
+    log(file + ' synced at ' + meta.sha);
   }
 }
 
@@ -171,6 +182,7 @@ module.exports = {
   normalizeConfigSource,
   parseClaudeConfig,
   get,
+  main,
 };
 if (require.main === module) {
   main().catch((e) => {
