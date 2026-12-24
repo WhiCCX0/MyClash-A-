@@ -1,0 +1,28 @@
+name: Claude network changes
+on:
+  schedule:
+    - cron: '47 2 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/claude-watch/**'
+      - '.github/workflows/claude-watch.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: node --test .github/claude-watch/watch.test.cjs
+      - run: node .github/claude-watch/watch.cjs

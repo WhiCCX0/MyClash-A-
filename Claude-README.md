@@ -1,4 +1,6 @@
 # Claude 固定出口与每日上游同步
+- [访问清单巡检](https://github.com/WhiCCX0/MyClash-A-/actions/workflows/claude-watch.yml) 每日 02:47 UTC 独立运行。对照 [Homeport](https://github.com/0xkaka/homeport) 的 Claude 规则、[Claude Code 网络要求](https://code.claude.com/docs/en/network-config#network-access-requirements)表中的主机和 [Anthropic 入站地址](https://platform.claude.com/docs/en/api/ip-addresses#inbound-ip-addresses)代码块，增删明细见 Actions 运行摘要。变化或读取失败均单独报红，不改分流、不阻塞同步。
+- 复核时区分共享服务、遥测与专属入口，可访问不代表都要走固定出口。确认后用 `node .github/claude-watch/watch.cjs --snapshot` 输出候选清单，逐项审核后再更新 `.github/claude-watch/baseline.json`。订正路由仍走原有流程。
 - 原始上游：AIsouler/MyClash；计划每日 03:23 UTC 更新（GitHub 定时常有延迟），两份脚本使用同一 MyClash 上游 SHA，同时获取最新 Anthropic 域名清单；不认识的域名条目格式会让构建失败而非静默跳过。两份 `Config/*.yaml` 模板同源同步（原样跟随上游，只统一换行，不含 Claude 补丁）。
 - 全量 Raw：https://raw.githubusercontent.com/WhiCCX0/MyClash-A-/main/Script/mihomoScript.js
 - 精简 Raw：https://raw.githubusercontent.com/WhiCCX0/MyClash-A-/main/Script/Script.js
