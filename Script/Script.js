@@ -5,7 +5,7 @@
  * 本仓库：https://github.com/WhiCCX0/MyClash-A-
  * 脚本链接：https://raw.githubusercontent.com/WhiCCX0/MyClash-A-/main/Script/Script.js
  * 附加功能：Claude 固定出口、Gemini Web / AI Studio 独立分流（构建时自动注入）
- * 构建基于上游提交：b4311ed77187d548beb19206734168eb15356e47
+ * 构建基于上游提交：3fcb7b9c8bcdae89b0159f07febd1e4a58707475
  * 友情推荐，非常好用、省电且内存占用低的代理软件：https://github.com/appshubcc/Bettbox
  */
 
@@ -2002,12 +2002,6 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
 
     // 解决谷歌商店无法下载的问题
     'services.googleapis.cn': 'services.googleapis.com',
-
-    // 屏蔽哔哩哔哩PCDN，解决访问视频/直播卡顿问题
-    '+.mcdn.bilivideo.com': ['0.0.0.0'],
-    '+.mcdn.bilivideo.cn': ['0.0.0.0'],
-    '+.edge.mountaintoys.cn': ['0.0.0.0'],
-    '+.h2.smtcdns.net': ['0.0.0.0'],
   };
 
   return { dns, hosts, proxies: mappedProxies };
