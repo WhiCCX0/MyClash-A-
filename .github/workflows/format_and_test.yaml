@@ -4,6 +4,7 @@ on:
   push:
     branches: ['main']
     paths:
+      - '.github/claude-watch/**'
       - 'Script/**'
       - 'Config/**'
       - 'Test/**'
@@ -15,6 +16,7 @@ on:
       - '.prettierrc*'
   pull_request:
     paths:
+      - '.github/claude-watch/**'
       - 'Script/**'
       - 'Config/**'
       - 'Test/**'
@@ -52,6 +54,9 @@ jobs:
 
       - name: Install locked test dependencies
         run: npm ci --prefix Test
+
+      - name: Check Claude network parsing and snapshot formatting offline
+        run: node --test .github/claude-watch/*.test.cjs
 
       - name: Check formatting without changing repository files
         run: |

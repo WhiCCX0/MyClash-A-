@@ -18,41 +18,80 @@ function parse(name, text) {
     if (!entries.every((e) => typeof e === 'string' && /^[a-z0-9:.,/@_-]+$/i.test(e))) throw Error('Unknown rule');
     if (!entries.some((e) => e.startsWith('S:'))) throw Error('Missing domain rules');
   } else if (name === 'hosts') {
-    const table = text.match(/^\| URL \| Required for \|\r?\n\|[- :|]+\|\r?\n((?:\|[^\n]+(?:\n|$))+)/m)?.[1];
-    if (!table) throw Error('Network requirements table not found');
-    entries = table
-      .trim()
-      .split(/\r?\n/)
-      .flatMap((row) =>
-        row
-          .split('|')[1]
-          .split(',')
-          .map((host) => {
-            const match = host.trim().match(/^`([*a-z0-9.-]+\.[a-z]+)`$/i);
-            if (!match) throw Error('Unknown host format');
-            return match[1].toLowerCase();
-          }),
-      );
+    entries = networkHosts(text);
   } else {
-    const section = text.split(/^## Inbound IP addresses\s*$/m)[1]?.split(/^## /m)[0];
-    if (!section) throw Error('Inbound section not found');
-    entries = [4, 6].flatMap((family) => {
-      const part = section.split('### IPv' + family)[1]?.split('### ')[0];
-      const block = part?.match(/^```[^\n]*\n([^`]+)^```/m)?.[1];
-      if (!block?.trim()) throw Error('Missing IPv' + family + ' block');
-      return block
-        .trim()
-        .split(/\s+/)
-        .map((cidr) => {
+    entries = inboundNetworks(text);
+  }
+  return [...new Set(entries)].sort();
+}
+
+function networkHosts(text) {
+  const lines = text.split(/\r?\n/).map((line) => line.trim());
+  const headers = lines.flatMap((line, i) => (/^\|\s*URL\s*\|\s*Required for\s*\|$/.test(line) ? [i] : []));
+  const [start] = headers;
+  if (headers.length !== 1 || !/^\|\s*:?-+:?\s*\|\s*:?-+:?\s*\|$/.test(lines[start + 1])) {
+    throw Error('Expected one network requirements table');
+  }
+  const hosts = [];
+  let ended = false;
+  for (const line of lines.slice(start + 2)) {
+    if (/^#+\s/.test(line)) break;
+    if (!line.startsWith('|')) {
+      ended = true;
+      continue;
+    }
+    if (ended || !/^\|[^|]+\|.*\|$/.test(line)) throw Error('Interrupted network requirements table');
+    for (const host of line.split('|')[1].split(',')) {
+      const match = host.trim().match(/^`([*a-z0-9.-]+\.[a-z]+)`$/i);
+      if (!match) throw Error('Unknown host format');
+      hosts.push(match[1].toLowerCase());
+    }
+  }
+  if (!hosts.length) throw Error('Empty network requirements table');
+  return hosts;
+}
+
+function inboundNetworks(text) {
+  const sections = text.split(/^[ \t]*##[ \t]+Inbound IP addresses[ \t]*\r?$/m);
+  if (sections.length !== 2) throw Error('Expected one inbound section');
+  const section = sections[1].split(/^[ \t]*#{1,2}[ \t]+/m)[0];
+  const networks = [];
+  const families = new Set();
+  let family;
+  let blockStart;
+  for (const raw of section.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (blockStart !== undefined) {
+      if (line === '```') {
+        if (networks.length === blockStart) throw Error('Empty IPv' + family + ' block');
+        blockStart = undefined;
+      } else if (line) {
+        for (const cidr of line.split(/\s+/)) {
           const match = cidr.match(/^([0-9a-f.:]+)\/(\d{1,3})$/i);
           if (!match || net.isIP(match[1]) !== family || Number(match[2]) > (family === 4 ? 32 : 128)) {
             throw Error('Invalid IPv' + family + ' prefix');
           }
-          return cidr;
-        });
-    });
+          networks.push(cidr);
+          families.add(family);
+        }
+      }
+      continue;
+    }
+    if (line.startsWith('#') || /^(?:=+|-+)$/.test(line)) {
+      const heading = line.match(/^###\s+IPv([46])$/);
+      if (!heading || (family && !families.has(family)) || families.has(Number(heading[1]))) {
+        throw Error('Unexpected inbound heading');
+      }
+      family = Number(heading[1]);
+    } else if (line.startsWith('```')) {
+      if (!family || !/^```[^`]*$/.test(line)) throw Error('Unexpected inbound fence');
+      blockStart = networks.length;
+    } else if (line.startsWith('~~~') || /^[0-9a-f.:]+\/\d+\b/i.test(line)) {
+      throw Error('Unexpected inbound address format');
+    }
   }
-  return [...new Set(entries)].sort();
+  if (blockStart !== undefined || families.size !== 2) throw Error('Incomplete inbound address blocks');
+  return networks;
 }
 
 function compare(before, after) {
@@ -92,7 +131,13 @@ async function main() {
     }
   }
   if (snapshot) {
-    if (!process.exitCode) console.log(JSON.stringify(current, null, 2));
+    if (!process.exitCode) {
+      // Snapshot generation uses the existing locked formatter. Scheduled comparisons stay dependency-free.
+      const prettier = require('../../Test/node_modules/prettier');
+      const filepath = require.resolve('./baseline.json');
+      const config = await prettier.resolveConfig(filepath);
+      process.stdout.write(await prettier.format(JSON.stringify(current), { ...config, filepath }));
+    }
     return;
   }
   const report = lines.join('\n') + '\n';
