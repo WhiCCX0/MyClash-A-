@@ -310,6 +310,20 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
       plain(gemini.proxies),
     );
   });
+  function checkHy2Probe(group) {
+    const upstream = oldByName.get('美国-自动选择');
+    assert.equal(upstream.type, 'url-test');
+    assert.ok(Number.isFinite(upstream.interval) && upstream.interval > 0);
+    assert.equal(typeof upstream.lazy, 'boolean');
+    assert.equal(typeof upstream.url, 'string');
+    for (const key of ['url', 'interval', 'lazy']) {
+      assert.equal(group[key], upstream[key], group.name + '.' + key);
+    }
+    if (group.type === 'url-test') {
+      assert.ok(Number.isFinite(upstream.tolerance) && upstream.tolerance >= 0);
+      assert.equal(group.tolerance, upstream.tolerance, group.name + '.tolerance');
+    }
+  }
   check(file + '/HY2 filters by protocol and four allowed regions', () => {
     const hy2Input = {
       proxies: [
@@ -340,9 +354,7 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     assert.deepEqual(plain(group.proxies), [...wanted, 'HY2-自动选择']);
     assert.equal(auto.type, 'url-test');
     assert.equal(auto.hidden, true);
-    assert.equal(auto.interval, 600);
-    assert.equal(auto.tolerance, 50);
-    assert.equal(auto.lazy, true);
+    checkHy2Probe(auto);
     assert.deepEqual(plain(auto.proxies), wanted);
     const defaultGroup = result['proxy-groups'].find((x) => x.name === '默认代理');
     const globalGroup = result['proxy-groups'].find((x) => x.name === 'GLOBAL');
@@ -378,12 +390,11 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     assert.equal(fb.type, 'fallback');
     assert.equal(fb.hidden, true);
     assert.ok(!('tolerance' in fb), 'fallback must not carry url-test tolerance');
-    assert.equal(fb.interval, 600);
-    assert.equal(fb.lazy, true);
-    assert.equal(typeof fb.url, 'string');
+    checkHy2Probe(fb);
     assert.deepEqual(plain(fb.proxies), plain(usNames));
     assert.equal(auto.type, 'url-test');
     assert.equal(auto.hidden, true);
+    checkHy2Probe(auto);
     assert.deepEqual(plain(auto.proxies), plain(usNames));
     const order = plain(all.map((g) => g.name));
     const at = order.indexOf('HY2优选');
