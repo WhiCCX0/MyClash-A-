@@ -308,6 +308,36 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     assert.ok(!cfg.rules.includes('DOMAIN-SUFFIX,' + host + ',REJECT'), file + ': telemetry is not exact');
     assert.equal(firstMatchingRule(cfg.rules, host), rule, file + ': first-matched rule must REJECT ' + host);
   }
+  // Bettbox log noise: three exact hosts must REJECT first and never widen to shared parents.
+  const noiseHosts = ['log.mmstat.com', 'report.url.cn', 'workbuddy-pc.woa.com'];
+  const cnDirectAt = cfg.rules.indexOf('RULE-SET,geolocation-cn,直连');
+  const cnIpAt = cfg.rules.indexOf('RULE-SET,cn_ip,直连');
+  for (const host of noiseHosts) {
+    const rule = 'DOMAIN,' + host + ',REJECT';
+    assert.ok(BLOCK.includes(rule), file + ': missing noise REJECT ' + host);
+    assert.equal(cfg.rules.filter((r) => r === rule).length, 1, file + ': duplicate noise REJECT ' + host);
+    const at = cfg.rules.indexOf(rule);
+    assert.ok(at >= 0, file + ': absent noise REJECT ' + host);
+    assert.ok(cnDirectAt < 0 || at < cnDirectAt, file + ': noise REJECT after geolocation-cn ' + host);
+    assert.ok(cnIpAt < 0 || at < cnIpAt, file + ': noise REJECT after cn_ip ' + host);
+    assert.ok(anthropicAt < 0 || at < anthropicAt, file + ': noise REJECT after Anthropic ' + host);
+    assert.ok(genericAiAt < 0 || at < genericAiAt, file + ': noise REJECT after generic AI ' + host);
+    assert.ok(!cfg.rules.includes('DOMAIN-SUFFIX,' + host + ',REJECT'), file + ': noise REJECT is not exact ' + host);
+    assert.equal(firstMatchingRule(cfg.rules, host), rule, file + ': first-matched rule must REJECT ' + host);
+  }
+  for (const forbidden of [
+    'DOMAIN-SUFFIX,mmstat.com,REJECT',
+    'DOMAIN-SUFFIX,url.cn,REJECT',
+    'DOMAIN-SUFFIX,woa.com,REJECT',
+    'DOMAIN,localhost.wbridge.wps.cn,REJECT',
+    'DOMAIN-SUFFIX,wps.cn,REJECT',
+    'DOMAIN-SUFFIX,workbuddy.ai,REJECT',
+  ])
+    assert.ok(!BLOCK.includes(forbidden), file + ': overbroad noise block ' + forbidden);
+  for (const safeHost of ['gm.mmstat.com', 'a.url.cn', 'www.workbuddy.ai', 'localhost.wbridge.wps.cn']) {
+    const hit = firstMatchingRule(cfg.rules, safeHost);
+    assert.ok(!hit || !hit.endsWith(',REJECT'), file + ': false-positive noise REJECT for ' + safeHost);
+  }
   assert.equal(
     firstMatchingRule(cfg.rules, 'o1158394.ingest.us.sentry.io'),
     'DOMAIN-SUFFIX,sentry.io,REJECT',

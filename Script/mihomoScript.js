@@ -2569,6 +2569,9 @@ const BLOCK = [
   'DOMAIN-SUFFIX,mountaintoys.cn,REJECT',
   'DOMAIN-SUFFIX,xycdn.com,REJECT',
   'DOMAIN,pull-hs-f5-hot.flive.douyincdn.com,REJECT',
+  'DOMAIN,log.mmstat.com,REJECT',
+  'DOMAIN,report.url.cn,REJECT',
+  'DOMAIN,workbuddy-pc.woa.com,REJECT',
 ];
 const ROUTE = [
   'DOMAIN-SUFFIX,datadoghq.com,Claude固定出口',

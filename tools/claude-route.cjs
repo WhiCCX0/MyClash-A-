@@ -69,6 +69,10 @@ const BLOCK = [
   // Targeted Douyin candidates only; do not block general Douyin CDNs or Douyu.
   'DOMAIN-SUFFIX,xycdn.com,REJECT',
   'DOMAIN,pull-hs-f5-hot.flive.douyincdn.com,REJECT',
+  // Bettbox log noise: exact hosts only; never block their shared parent domains.
+  'DOMAIN,log.mmstat.com,REJECT',
+  'DOMAIN,report.url.cn,REJECT',
+  'DOMAIN,workbuddy-pc.woa.com,REJECT',
 ];
 
 // Only discard rules entirely covered by a higher-priority block. An exact
