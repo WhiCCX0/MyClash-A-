@@ -407,13 +407,11 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     ]);
     // HY2 groups are appended to the end only; existing members, order and default stay unchanged.
     const withoutGemini = (names) => plain(names).filter((n) => n !== 'Gemini Web');
-    for (const parent of ['默认代理', 'GLOBAL']) {
+    for (const parent of ['默认代理', 'GLOBAL', 'AI']) {
       const oldGroup = before.find((x) => x.name === parent);
       assert.deepEqual(withoutGemini(find(parent).proxies), [...withoutGemini(oldGroup.proxies), 'HY2优选', 'HY2美国']);
-      assert.equal(find(parent)['default-selected'], oldGroup['default-selected']);
-    }
-    for (const parent of ['默认代理', 'GLOBAL']) {
       const g = find(parent);
+      assert.equal(g['default-selected'], oldGroup['default-selected']);
       assert.equal(g.proxies.filter((n) => n === 'HY2美国').length, 1);
       assert.ok(!g.proxies.includes('HY2美国-故障转移') && !g.proxies.includes('HY2美国-自动选择'));
     }
@@ -427,13 +425,16 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     const names = result['proxy-groups'].map((g) => g.name);
     assert.ok(names.includes('HY2优选'));
     assert.ok(!names.some((n) => n.startsWith('HY2美国')));
-    for (const parent of ['默认代理', 'GLOBAL']) {
-      assert.ok(!result['proxy-groups'].find((x) => x.name === parent).proxies.includes('HY2美国'));
+    for (const parent of ['默认代理', 'GLOBAL', 'AI']) {
+      const choices = result['proxy-groups'].find((x) => x.name === parent).proxies;
+      assert.ok(choices.includes('HY2优选'));
+      assert.ok(!choices.includes('HY2美国'));
     }
   });
   check(file + '/no eligible HY2 nodes means no empty groups', () => {
     assert.ok(!groups.some((x) => x.name.startsWith('HY2')));
     assert.ok(!byName.get('默认代理').proxies.includes('HY2优选'));
+    assert.ok(!byName.get('AI').proxies.some((name) => name.startsWith('HY2')));
   });
   check(file + '/HY2 is available even in minimal mode', () => {
     const minimal = /(?:极简国内外分流模式|极简模式):\s*false\b/g;

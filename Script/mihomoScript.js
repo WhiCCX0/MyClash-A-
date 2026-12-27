@@ -2936,9 +2936,12 @@ function addHy2Group(config) {
   }
   groups.splice((geminiIndex >= 0 ? geminiIndex : defaultIndex) + 1, 0, ...added);
 
-  // Make the new groups opt-in. Do not change the current 默认代理 selection.
-  for (const name of optIn) {
-    if (!defaultGroup.proxies.includes(name)) defaultGroup.proxies.push(name);
-    if (!globalGroup.proxies.includes(name)) globalGroup.proxies.push(name);
+  // AI is optional. Append only the visible selectors and keep existing choices.
+  const aiGroup = groups.find((group) => group && group.name === 'AI');
+  for (const group of [defaultGroup, globalGroup, aiGroup]) {
+    if (!group) continue;
+    for (const name of optIn) {
+      if (!group.proxies.includes(name)) group.proxies.push(name);
+    }
   }
 }

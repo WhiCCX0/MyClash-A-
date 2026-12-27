@@ -24,7 +24,7 @@ const FORK_GROUPS = new Set([
   'HY2美国-故障转移',
   'HY2美国-自动选择',
 ]);
-/** 只有这两个上游策略组允许多出本仓库的组名 */
+/** 这两个通用组允许引用定制组，AI 的新增选项按顺序单独核对。 */
 const PARENT_GROUPS = new Set(['默认代理', 'GLOBAL']);
 
 const PRIVATE_DNS = [
@@ -214,7 +214,11 @@ function assertGroups(h, custom, upstream) {
         ? { ...group, proxies: group.proxies.filter((name) => !FORK_GROUPS.has(name)) }
         : group,
     );
-  h.assertDeep(kept, upstream['proxy-groups'], '上游策略组应原样保留');
+  const hy2 = ['HY2优选', 'HY2美国'].filter((name) => custom['proxy-groups'].some((g) => g.name === name));
+  const expected = upstream['proxy-groups'].map((group) =>
+    group.name === 'AI' ? { ...group, proxies: [...group.proxies, ...hy2] } : group,
+  );
+  h.assertDeep(kept, expected, 'AI 仅追加可用的 HY2 组，其他上游策略组应原样保留');
 }
 
 function assertRules(h, custom, upstream) {
