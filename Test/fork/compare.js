@@ -171,7 +171,12 @@ function matchedPattern(policy, domain) {
 function assertDns(h, config, custom, upstream) {
   const { [POLICY]: customPolicy = {}, ...customRest } = custom.dns;
   const { [POLICY]: upstreamPolicy = {}, ...upstreamRest } = upstream.dns;
-  h.assertDeep(customRest, upstreamRest, 'policy 以外的 DNS 设置应与上游一致');
+  const expectedPolicy = {
+    ['rule-set:' + CLAUDE_PROVIDER]: ['https://dns.google/dns-query#Claude固定出口'],
+    ...upstreamRest['nameserver-policy'],
+  };
+  h.assertDeep(Object.keys(customRest['nameserver-policy']), Object.keys(expectedPolicy), 'Claude DNS 策略应排在最前');
+  h.assertDeep(customRest, { ...upstreamRest, 'nameserver-policy': expectedPolicy }, '仅增加 Claude 专用 DNS 策略');
 
   const source = config.dns || {};
   const listensOnLan = source.listen === '192.168.1.2:53';

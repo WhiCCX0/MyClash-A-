@@ -166,10 +166,7 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   assert.ok(!g.proxies.includes('自动选择'));
   assert.equal(cfg.rules.length, new Set(cfg.rules).size, file + ': duplicate rules emitted');
   const taiwanNames = new Set(['🇹🇼 台湾 01', '🇹🇼 TW 02']);
-  // 台湾-自动选择（url-test）不进入 Claude 候选，避免出口 IP 随测速切换
-  const taiwanGroupNames = ['台湾'];
-  assert.ok(!g.proxies.includes('台湾-自动选择'), file + ': Claude selector must not offer 台湾-自动选择');
-  const expectedTaiwan = ['REJECT', ...taiwanNames, ...taiwanGroupNames];
+  const expectedTaiwan = ['REJECT', ...taiwanNames];
   const allowedTaiwan = new Set(expectedTaiwan);
   assert.ok(
     g.proxies.every((name) => allowedTaiwan.has(name)),
@@ -255,7 +252,11 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   }
   assert.ok(!cfg.rules.includes('DOMAIN-SUFFIX,datadoghq.com,REJECT'));
   assert.ok(!cfg.rules.includes('DOMAIN-KEYWORD,datadoghq,REJECT'));
-  assert.ok(cfg.rules.includes('DOMAIN-SUFFIX,siftscience.com,Claude固定出口'));
+  assert.equal(firstMatchingRule(cfg.rules, 'api3.siftscience.com'), 'DOMAIN-SUFFIX,siftscience.com,Claude固定出口');
+  assert.equal(firstMatchingRule(cfg.rules, 'cdn.growthbook.io'), 'DOMAIN-SUFFIX,growthbook.io,Claude固定出口');
+  for (const host of ['api.anthropic.com', 'test.a-api.anthropic.com', 'test.a-cdn.anthropic.com']) {
+    assert.ok(firstMatchingRule(cfg.rules, host)?.endsWith(',Claude固定出口'), file + ': unexpected block for ' + host);
+  }
   // Exact third-party web endpoints; telemetry collection is blocked separately.
   const thirdPartyExact = ['api-iam.intercom.io', 'nexus-websocket-a.intercom.io'];
   const intercomAt = cfg.rules.indexOf('DOMAIN-SUFFIX,intercom.io,AI');
@@ -283,6 +284,8 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   // Event intake REJECT must win over canonical Anthropic entries and the generic AI rules.
   const telemetryHosts = [
     'api.segment.io',
+    'a-api.anthropic.com',
+    'a-cdn.anthropic.com',
     'cdn.usefathom.com',
     'browser-intake-us5-datadoghq.com',
     'http-intake.logs.us5.datadoghq.com',

@@ -15,13 +15,13 @@
 | **Claude 网页第三方候选端点（精确匹配）**                             | `api-iam.intercom.io`、`nexus-websocket-a.intercom.io` → `Claude固定出口`；不劫持整个 `intercom.io`                                                                                                                                                                                           |
 | Sift（`siftscience.com`、`sift.com`）和 GrowthBook（`growthbook.io`） | 与 Claude 采用同一策略组                                                                                                                                                                                                                                                                      |
 | **非 Claude 网站固定出口**                                            | `javdb.com` 及子域名使用 `Claude固定出口`，沿用同一节点选择及默认 REJECT 策略                                                                                                                                                                                                                 |
-| **精确遥测拦截**                                                      | `api.segment.io`、`cdn.usefathom.com`、`browser-intake-us5-datadoghq.com`、`http-intake.logs.us5.datadoghq.com` → `REJECT`；不阻断整站 Segment/Fathom/Datadog                                                                                                                                 |
+| **精确遥测拦截**                                                      | `api.segment.io`、`a-api.anthropic.com`、`a-cdn.anthropic.com`、`cdn.usefathom.com`、`browser-intake-us5-datadoghq.com`、`http-intake.logs.us5.datadoghq.com` → `REJECT`；不阻断整站 Segment/Fathom/Datadog                                                                                                                                 |
 | Sentry（`sentry.io`）                                                 | `REJECT`                                                                                                                                                                                                                                                                                      |
 | Datadog EU（`datadoghq.eu`）                                          | `REJECT`；`datadoghq.com` 默认走 `Claude固定出口`，但其中 `http-intake.logs.us5.datadoghq.com` 被更早的精确 `REJECT` 覆盖                                                                                                                                                                     |
 | OpenAI 指定遥测域名（`ab.chatgpt.com`、`oaistatsig.com`）             | `DOMAIN-SUFFIX,…,REJECT`；阻断本域名及子域名，不扩大至整个 `chatgpt.com`                                                                                                                                                                                                                      |
 | Bilibili 指定 PCDN/域名                                               | `DOMAIN-WILDCARD,*pcdn*.biliapi.net,REJECT`，以及 `mcdn.bilivideo.cn`、`mcdn.bilivideo.com`、`szbdyd.com`、`mountaintoys.cn` 的 `DOMAIN-SUFFIX` 拦截；不阻断整个 `biliapi.net` 或 `bilivideo.com`                                                                                             |
 | 抖音相关候选域名（按用户要求）                                        | `DOMAIN-SUFFIX,xycdn.com,REJECT`（通用 PCDN 黑名单也收录，可能承载正常流量）；`DOMAIN,pull-hs-f5-hot.flive.douyincdn.com,REJECT`（仅精确主机，属于直播拉流地址，**可能导致部分直播无法加载**）；不阻断整个 `douyincdn.com`、`douyinvod.com`                                                   |
-| Claude 节点选择                                                       | **只显示台湾节点及 `台湾` 组**（不提供 `台湾-自动选择`，避免出口 IP 随测速切换）；默认 `REJECT`；没有台湾节点则保持拒绝连接，不回退到其他地区                                                                                                                                                 |
+| Claude 节点选择                                                       | **只显示台湾具体节点和 `REJECT`**，默认拒绝连接。未找到台湾节点时只保留 `REJECT`                                                                                                                                                 |
 | 每日自动同步                                                          | GitHub Actions 计划每天 **03:23 UTC（北京时间 11:23）** 检查上游（GitHub 定时任务常有延迟，2026-12 实际多在北京时间凌晨 2–4 点运行），基于同一上游提交重建全量版与精简版，并同步两份 `Config/*.yaml` 模板；发布前核对定制版与上游原版只有本仓库列出的差异（见 `Test/README.md`）                                                                                                         |
 | 构建失败                                                              | 不发布新脚本，保留上次成功版本；仓库开启 Issues 时自动开一个「每日同步失败」issue，之后同步成功会自动关闭                                                                                                                                                                                      |
 | 其他 MyClash 功能                                                     | 保留上游 JS 的主要实现和 Bettbox 开关；仅在生成的最终配置中叠加 Claude 规则                                                                                                                                                                                                                   |
@@ -43,7 +43,7 @@
 >
 > [!IMPORTANT]
 >
-> - **Sentry、`datadoghq.eu`、`ab.chatgpt.com`、`oaistatsig.com`、上述四个遥测端点及 Bilibili/抖音指定域名均为全局 REJECT 规则**，会影响其他使用相同域名的软件；`datadoghq.com` 其他主机仍进入 `Claude固定出口`。这些规则统一维护在 `tools/claude-route.cjs` 的 `BLOCK` 中，由 Fork 同步自动注入两份脚本。
+> - **Sentry、`datadoghq.eu`、`ab.chatgpt.com`、`oaistatsig.com`、上述遥测端点及 Bilibili/抖音指定域名均为全局 REJECT 规则**，会影响其他使用相同域名的软件；`datadoghq.com` 其他主机仍进入 `Claude固定出口`。这些规则统一维护在 `tools/claude-route.cjs` 的 `BLOCK` 中，由 Fork 同步自动注入两份脚本。
 > - 阻断部分遥测不能保证不出现直连；请在 Bettbox 检查 TUN 实际状态和连接日志。固定节点名称也**不等于固定公网 IP**。
 > - 本配置用于统一已接管流量的路由、减少指定域名的上报，**不能保证避免 Claude 账号封禁**。账号资格与使用地区仍需符合服务商政策。
 
@@ -54,9 +54,11 @@
 | **全量版（推荐）** | [`Script/mihomoScript.js`](./Script/mihomoScript.js) | [复制/打开全量版](https://raw.githubusercontent.com/WhiCCX0/MyClash-A-/main/Script/mihomoScript.js) |
 | **精简版**         | [`Script/Script.js`](./Script/Script.js)             | [复制/打开精简版](https://raw.githubusercontent.com/WhiCCX0/MyClash-A-/main/Script/Script.js)       |
 
-**使用步骤：** 在 Bettbox 中复制原配置用于测试 → 将其中一条 Raw 链接作为**唯一**覆写脚本 → 应用配置 → 在 `Claude固定出口` 组选择**台湾具体节点**（不要选择共享的 `台湾` 地区组）→ 检查连接日志。不要同时启用上游 MyClash 或 one-exit 作为第二份覆写。
+**使用步骤：** 在 Bettbox 中复制原配置用于测试 → 将其中一条 Raw 链接作为**唯一**覆写脚本 → 应用配置 → 在 `Claude固定出口` 组选择**台湾具体节点** → 检查连接日志。不要同时启用上游 MyClash 或 one-exit 作为第二份覆写。
 
-**地区分组保持上游原样：不会创建任何 `fallback`／`故障转移` 组。** 上游自 2026-12-15 起把各地区组的默认选择改为 `地区-自动选择`（`url-test`，可能在节点间自动切换）；`Claude固定出口` 已不再提供 `台湾-自动选择`，但若选了共享的 `台湾` 地区组，仍会跟随它的自动选择。需要稳定出口时，请直接选具体台湾节点。
+`Claude固定出口` 不再引用共享地区组。此前选过 `台湾` 组的用户，更新后请重新选择具体节点。其他策略仍可使用上游地区组。
+
+Mihomo 需要真实解析 `anthropic.mrs` 内的域名时，优先通过 `Claude固定出口` 访问 Google DoH。若选中 `REJECT` 或节点离线，相关查询可能失败。
 
 若要在构建时强制绑定一个具体节点，可编辑 [`claude-route.json`](./claude-route.json) 的 `node_name`（填写**MyClash 标准化后的台湾具体节点全名**；非台湾节点会被拒绝）；该节点不再存在时，构建出的组仅保留 `REJECT`，不会回退直连。留空表示在 Bettbox 内手动选择。
 
@@ -66,7 +68,7 @@
 
 **界面精简：** `Gemini Web` 是独立 `select` 总入口，默认 `默认代理`，后面依次引用上游**已有**的 `美国`、`日本`、`新加坡`、`台湾`、`其他节点` 组（仅实际存在且有成员的组才出现）。不再创建五个 `Gemini <地区>` 专属组，`GLOBAL` 只新增 `Gemini Web`；不会改动原有地区组成员、顺序或参数。为遵循 Google AI Studio [官方可用地区](https://ai.google.dev/gemini-api/docs/available-regions) 限制，**不提供香港作为 Gemini 总组的成员**。
 
-**共用组的代价：** 每个原有地区组只有**一个**节点选择，Gemini 和其他引用该组的应用会共享选择状态。**`Claude固定出口` 应直接选择具体台湾节点，不要选原有 `台湾` 组**，否则它会与 Gemini Web 共用 `台湾` 组的节点选择。若需要固定出口，进入 `Gemini Web` 选择原有地区组，并在该地区组内手动选择**具体节点**，不要选 `*-自动选择`；自动选择会按上游设置的测速间隔和容差切换出口。`默认代理` 也可能指向自动选择或其他出口。
+**共用组的代价：** 每个原有地区组只有**一个**节点选择，Gemini 和其他引用该组的应用会共享选择状态。`Claude固定出口` 独立选择节点。若需要固定出口，进入 `Gemini Web` 选择原有地区组，并在该地区组内手动选择**具体节点**，不要选 `*-自动选择`；自动选择会按上游设置的测速间隔和容差切换出口。`默认代理` 也可能指向自动选择或其他出口。
 
 **注意 `其他节点`：** 可能混有 Google 不支持的地区/出口，选择时必须自行核实国家或地区是否被 Google 支持。即使固定节点名，实际公网 IP 仍可能变化。
 
@@ -98,7 +100,7 @@ DOMAIN,webchannel-alkalimakersuite-pa.clients6.google.com,Gemini Web
 1. 导入[全量 Raw](https://raw.githubusercontent.com/WhiCCX0/MyClash-A-/main/Script/mihomoScript.js)或[精简 Raw](https://raw.githubusercontent.com/WhiCCX0/MyClash-A-/main/Script/Script.js)，作为**唯一**覆写脚本，确认加载成功。
 2. 确认 `Gemini Web` 只引用 `默认代理` 以及存在的原生 `美国`、`日本`、`新加坡`、`台湾`、`其他节点` 组；不含香港及 `*-自动选择` 直接成员。
 3. 在共享地区组选择具体节点，验证 Gemini Web、AIStudio2API 两个用户名、`gemini.google.com` 和浏览器 `gemini.gstatic.com` 路由；记录实际出口。
-4. 确认 `Claude固定出口` 选择台湾**具体节点**（不是共享的 `台湾` 组），并复核未意外改变 Google 等其他路由。
+4. 确认 `Claude固定出口` 选择台湾**具体节点**，并复核未意外改变 Google 等其他路由。
 5. 若需证明进程兜底命中，应另外产生**不带 IN-USER 的后端流量**，核查 `PROCESS-PATH-REGEX` 是否被真正命中。仅内核接受规则不算验收通过。
 
 简明说明见 [Gemini-README.md](./Gemini-README.md)。
@@ -125,7 +127,7 @@ DOMAIN,webchannel-alkalimakersuite-pa.clients6.google.com,Gemini Web
 
 1. **机场订阅与脚本覆写是不同入口**：请先正常导入机场节点订阅，再到 Bettbox 的脚本覆写页面绑定本 Fork 的全量或精简 **JS Raw 地址**；不要将 JS 当成机场订阅 YAML 导入。
 2. 更新或重新下载脚本覆写，保存并确认它确实对**当前选中的机场订阅**启用；再刷新订阅并重新加载 Mihomo 配置。
-3. 本 Fork 的 `Claude固定出口` 现在紧跟在 `默认代理` 之后，同时列入 `GLOBAL` 可选组。出现后选择**台湾具体节点，不要选择共享的台湾组**；初始为 `REJECT`。
+3. 本 Fork 的 `Claude固定出口` 现在紧跟在 `默认代理` 之后，同时列入 `GLOBAL` 可选组。初始为 `REJECT`，出现后选择**台湾具体节点**。
 4. 仍未出现时，请检查 Bettbox 的脚本执行错误和内核配置加载日志：如果报错或仍引用 `AIsouler/MyClash` 的原版地址，说明新版覆写尚未生效。分享截图前遮挡私人订阅 URL 和节点凭据。
 
 ### 上游同步与维护

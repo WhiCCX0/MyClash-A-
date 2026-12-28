@@ -2233,6 +2233,8 @@ const BLOCK = [
   'DOMAIN-SUFFIX,ab.chatgpt.com,REJECT',
   'DOMAIN-SUFFIX,oaistatsig.com,REJECT',
   'DOMAIN,api.segment.io,REJECT',
+  'DOMAIN,a-api.anthropic.com,REJECT',
+  'DOMAIN,a-cdn.anthropic.com,REJECT',
   'DOMAIN,cdn.usefathom.com,REJECT',
   'DOMAIN,browser-intake-us5-datadoghq.com,REJECT',
   'DOMAIN,http-intake.logs.us5.datadoghq.com,REJECT',
@@ -2330,13 +2332,16 @@ function addClaudeRoute(config, pinnedNode, anthropicRules) {
   };
 
   const groupName = 'Claude固定出口';
-  const groups = config['proxy-groups'];
-  const groupNames = new Set();
-  for (const g of groups) {
-    if (g && typeof g.name === 'string') {
-      groupNames.add(g.name);
-    }
+  // Real lookups must match Anthropic before the overlapping AI rule-set.
+  const dns = config.dns;
+  if (dns && dns['nameserver-policy']) {
+    dns['nameserver-policy'] = {
+      ['rule-set:' + PROVIDER]: ['https://dns.google/dns-query#' + groupName],
+      ...dns['nameserver-policy'],
+    };
   }
+
+  const groups = config['proxy-groups'];
   const excludedTypes = new Set(['direct', 'reject', 'reject-drop', 'pass', 'compatible']);
   const names = new Set();
   for (const p of config.proxies) {
@@ -2344,20 +2349,13 @@ function addClaudeRoute(config, pinnedNode, anthropicRules) {
       names.add(p.name);
     }
   }
-  if (groupNames.has(groupName) || names.has(groupName)) throw Error('Claude group name collision');
+  if (groups.some((g) => g && g.name === groupName) || names.has(groupName)) throw Error('Claude group name collision');
 
   const isInRegion = createRegionMatcher(groups);
   const taiwanNodes = [...names].filter((name) => isInRegion(name, '台湾'));
-  const taiwanSet = new Set(taiwanNodes);
-  // 不提供 台湾-自动选择：url-test 会随测速切换出口 IP，Claude 需要稳定出口。
-  const candidateTaiwanGroups = ['台湾'];
-  const taiwanGroups = candidateTaiwanGroups.filter((name) => groupNames.has(name) && taiwanNodes.length > 0);
-  const available = Boolean(pinnedNode && taiwanSet.has(pinnedNode));
-  const choices = pinnedNode
-    ? available
-      ? [pinnedNode, 'REJECT']
-      : ['REJECT']
-    : ['REJECT', ...taiwanNodes, ...taiwanGroups];
+  // The shared 台湾 group can select a url-test group. Offer individual nodes only.
+  const available = Boolean(pinnedNode && taiwanNodes.includes(pinnedNode));
+  const choices = pinnedNode ? (available ? [pinnedNode, 'REJECT'] : ['REJECT']) : ['REJECT', ...taiwanNodes];
   const defaultIndex = groups.findIndex((g) => g && g.name === '默认代理');
   const insertAt = defaultIndex < 0 ? 0 : defaultIndex + 1;
   const hasBaseSelect = typeof selectBaseOption === 'object' && selectBaseOption !== null;
