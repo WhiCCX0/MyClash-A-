@@ -48,7 +48,7 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Format generated scripts and config templates
         run: |
-          Test/node_modules/.bin/prettier --write Script/mihomoScript.js Script/Script.js Config/mihomoConfig.yaml Config/mihomoConfigLite.yaml
+          Test/node_modules/.bin/prettier --write Script/mihomoScript.js Script/Script.js Config/mihomoConfig.yaml
       - name: Check generated scripts, routing tests, and full test suite
         run: |
           node --check Script/mihomoScript.js
@@ -70,7 +70,6 @@ jobs:
             Script/mihomoScript.js
             Script/Script.js
             Config/mihomoConfig.yaml
-            Config/mihomoConfigLite.yaml
           if-no-files-found: error
           retention-days: 1
 
@@ -122,7 +121,7 @@ jobs:
       - name: Validate artifact contents and publish with retry
         run: |
           set -euo pipefail
-          files='Config/mihomoConfig.yaml Config/mihomoConfigLite.yaml Script/Script.js Script/mihomoScript.js'
+          files='Config/mihomoConfig.yaml Script/Script.js Script/mihomoScript.js'
           expected="$(for f in $files; do printf './%s\n' "$f"; done | LC_ALL=C sort)"
           actual="$(cd verified && find . -type f | LC_ALL=C sort)"
           test "$actual" = "$expected"

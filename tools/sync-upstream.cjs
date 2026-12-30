@@ -12,7 +12,8 @@ const upstreamSourceOf = {
   'Script/Script.js': 'Script/mihomoScriptLite.js',
 };
 // 上游配置模板原样跟随：不注入 fork 头注释与路由，仅做换行归一与结构校验。
-const configFiles = ['Config/mihomoConfig.yaml', 'Config/mihomoConfigLite.yaml'];
+// 上游 26bd52c（2026-12-30）已删除精简版静态配置 Config/mihomoConfigLite.yaml，仅保留全量模板。
+const configFiles = ['Config/mihomoConfig.yaml'];
 
 const RESERVED_NODE_NAMES = ['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE', 'GLOBAL', '直连'];
 

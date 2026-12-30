@@ -502,11 +502,7 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     crlf.replace(/\r\n/g, '\n'),
     '换行应归一为 LF，内容不得改动',
   );
-  assert.deepEqual(
-    Array.from(configFiles),
-    ['Config/mihomoConfig.yaml', 'Config/mihomoConfigLite.yaml'],
-    '配置同步名单应覆盖两份模板',
-  );
+  assert.deepEqual(Array.from(configFiles), ['Config/mihomoConfig.yaml'], '配置同步名单只应包含上游仍提供的全量模板');
   assert.throws(() => normalizeConfigSource('', 'Config/x.yaml'), /Invalid upstream config/);
   assert.throws(() => normalizeConfigSource(undefined, 'Config/x.yaml'), /Invalid upstream config/);
   assert.throws(() => normalizeConfigSource('  \n ', 'Config/x.yaml'), /Invalid upstream config/);
@@ -580,7 +576,6 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     rawBase + 'Script/mihomoScript.js',
     rawBase + 'Script/mihomoScriptLite.js',
     rawBase + 'Config/mihomoConfig.yaml',
-    rawBase + 'Config/mihomoConfigLite.yaml',
   ];
   const upstreamScriptFixture = [
     '/**',
@@ -605,7 +600,7 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   };
   const okResponse = (body) => ({ ok: true, status: 200, text: async () => body });
 
-  // 1) All 4 SHA-pinned URLs must dispatch concurrently in Wave 2 before any Wave 2 response resolves;
+  // 1) All 3 SHA-pinned URLs must dispatch concurrently in Wave 2 before any Wave 2 response resolves;
   //    write order and log format must match original behavior.
   {
     const wave2Dispatched = [];
@@ -615,7 +610,7 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     let releaseTimer;
     const allDispatched = new Promise((resolve, reject) => {
       releaseTimer = setTimeout(
-        () => reject(Error('Wave 2 did not dispatch all 4 SHA-pinned fetches concurrently')),
+        () => reject(Error('Wave 2 did not dispatch all 3 SHA-pinned fetches concurrently')),
         500,
       );
       wave2Deferred.releaseCheck = () => {
@@ -647,10 +642,10 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
       log: (msg) => logs.push(msg),
     });
 
-    assert.deepEqual(wave2Dispatched, expectedWave2Urls, 'All 4 SHA-pinned URLs must be dispatched in Wave 2');
+    assert.deepEqual(wave2Dispatched, expectedWave2Urls, 'All 3 SHA-pinned URLs must be dispatched in Wave 2');
     assert.deepEqual(
       writes.map(([file]) => file),
-      ['Script/mihomoScript.js', 'Script/Script.js', 'Config/mihomoConfig.yaml', 'Config/mihomoConfigLite.yaml'],
+      ['Script/mihomoScript.js', 'Script/Script.js', 'Config/mihomoConfig.yaml'],
       'Write order must remain scripts first, then config templates',
     );
     assert.deepEqual(logs, [
@@ -658,7 +653,6 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
       'Script/mihomoScript.js built at ' + testSha,
       'Script/Script.js built at ' + testSha,
       'Config/mihomoConfig.yaml synced at ' + testSha,
-      'Config/mihomoConfigLite.yaml synced at ' + testSha,
     ]);
   }
 
@@ -672,7 +666,7 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
       if (url === 'https://raw.githubusercontent.com/v2fly/domain-list-community/master/data/anthropic') {
         return okResponse(anthropicFixture);
       }
-      if (url === rawBase + 'Config/mihomoConfigLite.yaml') {
+      if (url === rawBase + 'Config/mihomoConfig.yaml') {
         return { ok: false, status: 404, text: async () => '' };
       }
       return okResponse(url.endsWith('.yaml') ? upstreamConfigFixture : upstreamScriptFixture);
@@ -700,7 +694,7 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
       if (url === 'https://raw.githubusercontent.com/v2fly/domain-list-community/master/data/anthropic') {
         return okResponse(anthropicFixture);
       }
-      if (url === rawBase + 'Config/mihomoConfigLite.yaml') {
+      if (url === rawBase + 'Config/mihomoConfig.yaml') {
         return okResponse('<!DOCTYPE html><html>error</html>');
       }
       return okResponse(url.endsWith('.yaml') ? upstreamConfigFixture : upstreamScriptFixture);

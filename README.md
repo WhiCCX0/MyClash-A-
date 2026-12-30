@@ -22,7 +22,7 @@
 | Bilibili 指定 PCDN/域名                                               | `DOMAIN-WILDCARD,*pcdn*.biliapi.net,REJECT`，以及 `mcdn.bilivideo.cn`、`mcdn.bilivideo.com`、`szbdyd.com`、`mountaintoys.cn` 的 `DOMAIN-SUFFIX` 拦截；不阻断整个 `biliapi.net` 或 `bilivideo.com`                                                                                             |
 | 抖音相关候选域名（按用户要求）                                        | `DOMAIN-SUFFIX,xycdn.com,REJECT`（通用 PCDN 黑名单也收录，可能承载正常流量）；`DOMAIN,pull-hs-f5-hot.flive.douyincdn.com,REJECT`（仅精确主机，属于直播拉流地址，**可能导致部分直播无法加载**）；不阻断整个 `douyincdn.com`、`douyinvod.com`                                                   |
 | Claude 节点选择                                                       | **只显示台湾具体节点和 `REJECT`**，默认拒绝连接。未找到台湾节点时只保留 `REJECT`                                                                                                                                                 |
-| 每日自动同步                                                          | GitHub Actions 计划每天 **03:23 UTC（北京时间 11:23）** 检查上游（GitHub 定时任务常有延迟，2026-12 实际多在北京时间凌晨 2–4 点运行），基于同一上游提交重建全量版与精简版，并同步两份 `Config/*.yaml` 模板；发布前核对定制版与上游原版只有本仓库列出的差异（见 `Test/README.md`）                                                                                                         |
+| 每日自动同步                                                          | GitHub Actions 计划每天 **03:23 UTC（北京时间 11:23）** 检查上游（GitHub 定时任务常有延迟，2026-12 实际多在北京时间凌晨 2–4 点运行），基于同一上游提交重建全量版与精简版，并同步全量 `Config/mihomoConfig.yaml` 模板；发布前核对定制版与上游原版只有本仓库列出的差异（见 `Test/README.md`）                                                                                                         |
 | 构建失败                                                              | 不发布新脚本，保留上次成功版本；仓库开启 Issues 时自动开一个「每日同步失败」issue，之后同步成功会自动关闭                                                                                                                                                                                      |
 | 其他 MyClash 功能                                                     | 保留上游 JS 的主要实现和 Bettbox 开关；仅在生成的最终配置中叠加 Claude 规则                                                                                                                                                                                                                   |
 | **局域网地址优先直连**                                                | 在 `PROCESS-NAME,claude.exe` 与 Gemini 的 `IN-USER` / 进程规则之前，先放上游已有的 `RULE-SET,private,DIRECT` 和 `RULE-SET,private_ip,DIRECT,no-resolve`，让 Claude Code 与 Gemini 后端访问 NAS、内网服务时直连，而不是被送去 `Claude固定出口` / `Gemini Web` 或被拒                          |
@@ -134,7 +134,7 @@ DOMAIN,webchannel-alkalimakersuite-pa.clients6.google.com,Gemini Web
 
 - 自动工作流：[Daily MyClash + Claude routes](./.github/workflows/sync-myclash.yml)，支持手动 `Run workflow`；GitHub 定时任务可能延迟。
 - 生成器：[`tools/sync-upstream.cjs`](./tools/sync-upstream.cjs)；Claude 补丁：[`tools/claude-route.cjs`](./tools/claude-route.cjs)；节点 DNS 兜底：[`tools/dns-fallback.cjs`](./tools/dns-fallback.cjs)；验证：[`tools/test-claude.cjs`](./tools/test-claude.cjs)。
-- 自动更新范围：**两份 JS 覆写脚本 + 两份 `Config/*.yaml` 模板**（`Config/mihomoConfig.yaml`、`Config/mihomoConfigLite.yaml`）；YAML 模板原样跟随上游、只统一换行，不包含此 Fork 的 Claude/Gemini 补丁。
+- 自动更新范围：**两份 JS 覆写脚本 + 全量 `Config/mihomoConfig.yaml` 模板**；YAML 模板原样跟随上游、只统一换行，不包含此 Fork 的 Claude/Gemini 补丁。上游 `26bd52c`（2026-12-30）已删除精简版静态配置，本 Fork 不再同步该文件。
 - 更多说明见 [`Claude-README.md`](./Claude-README.md)。
 
 ---
@@ -235,7 +235,9 @@ https://raw.githubusercontent.com/AIsouler/MyClash/main/Script/Script.js
 
 ### 使用方法（配置）
 
-选择对应版本，将链接或完整代码导入 mihomo 客户端即可
+将链接或完整代码导入 mihomo 客户端即可
+
+上游已在 `26bd52c`（2026-12-30）删除精简版静态配置，现仅提供全量版模板；需要精简版请使用上方覆写脚本 [`Script/Script.js`](./Script/Script.js)。
 
 - **全量版**
 
@@ -243,14 +245,6 @@ https://raw.githubusercontent.com/AIsouler/MyClash/main/Script/Script.js
 
 ```text
 https://raw.githubusercontent.com/AIsouler/MyClash/main/Config/mihomoConfig.yaml
-```
-
-- **精简版**
-
-[mihomoConfigLite.yaml](/Config/mihomoConfigLite.yaml)，复制下面这个链接使用👇👇👇
-
-```text
-https://raw.githubusercontent.com/AIsouler/MyClash/main/Config/mihomoConfigLite.yaml
 ```
 
 ---
