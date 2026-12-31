@@ -9,7 +9,8 @@
 - `anthropic.com`、`claude.ai`、`claudeusercontent.com` 同样使用 `DOMAIN-SUFFIX`，包括 `api.anthropic.com`、`downloads.claude.ai`、`bridge.claudeusercontent.com`。
 - Claude / Anthropic：每天从 `v2fly/domain-list-community/data/anthropic` 拉取全量域名，生成显式规则；另使用 appshubcc/bett-rules 的 `anthropic.mrs`（与上游 `ruleSetBaseUrl` 同源，24 小时刷新）补充新域名。**两层规则都排在原版 AI 分组之前**。
 - 上游 `category-ai-!cn` 数据集仍包含 Anthropic，但由于优先命中 Claude 规则，实际流量不会再按普通 AI 分流。对完全未知、尚未收录的域名无法保证。
-- Sift、GrowthBook → Claude固定出口。
+- Sift 全局拦截先于 Claude 分流生效。精确拒绝 `s-cdn.anthropic.com`，同时拒绝 `siftscience.com`、`sift.com` 及其子域名。其他网站使用 Sift 的请求也会被拦截。
+- GrowthBook → Claude固定出口。
 - 增加 `DOMAIN,anthropic-com.ghost.io` 专属第三方主机；保留 `anthropic.auth0.com` 和 CDN 规则。
 - 精确分流 `api-iam.intercom.io`、`nexus-websocket-a.intercom.io` 到 `Claude固定出口`，优先于通用 AI 规则；不扩展至整个 Intercom 共享域名。
 - 全局精确拒绝 Segment 上报与配置主机 `a-api.anthropic.com`、`a-cdn.anthropic.com`，以及 `api.segment.io`、`cdn.usefathom.com`、`browser-intake-us5-datadoghq.com`、`http-intake.logs.us5.datadoghq.com`。生成脚本时去掉自动清单与补充表的重复项。合并配置时，已被 `BLOCK` 完全拦截的域名不再保留后续代理规则。精确拦截只影响指定主机，父域名和其他子域名仍可分流。不会整域屏蔽 Segment、Fathom 或 Datadog。

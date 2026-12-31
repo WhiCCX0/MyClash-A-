@@ -252,9 +252,20 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   }
   assert.ok(!cfg.rules.includes('DOMAIN-SUFFIX,datadoghq.com,REJECT'));
   assert.ok(!cfg.rules.includes('DOMAIN-KEYWORD,datadoghq,REJECT'));
-  assert.equal(firstMatchingRule(cfg.rules, 'api3.siftscience.com'), 'DOMAIN-SUFFIX,siftscience.com,Claude固定出口');
+  for (const domain of ['siftscience.com', 'sift.com']) {
+    const rule = 'DOMAIN-SUFFIX,' + domain + ',REJECT';
+    assert.ok(BLOCK.includes(rule), file + ': missing Sift block ' + domain);
+    assert.equal(firstMatchingRule(cfg.rules, domain), rule);
+    assert.equal(firstMatchingRule(cfg.rules, 'api3.' + domain), rule);
+    assert.ok(!cfg.rules.includes('DOMAIN-SUFFIX,' + domain + ',Claude固定出口'), file + ': stale Sift route');
+  }
   assert.equal(firstMatchingRule(cfg.rules, 'cdn.growthbook.io'), 'DOMAIN-SUFFIX,growthbook.io,Claude固定出口');
-  for (const host of ['api.anthropic.com', 'test.a-api.anthropic.com', 'test.a-cdn.anthropic.com']) {
+  for (const host of [
+    'api.anthropic.com',
+    'test.a-api.anthropic.com',
+    'test.a-cdn.anthropic.com',
+    'test.s-cdn.anthropic.com',
+  ]) {
     assert.ok(firstMatchingRule(cfg.rules, host)?.endsWith(',Claude固定出口'), file + ': unexpected block for ' + host);
   }
   // Exact third-party web endpoints; telemetry collection is blocked separately.
@@ -286,6 +297,7 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     'api.segment.io',
     'a-api.anthropic.com',
     'a-cdn.anthropic.com',
+    's-cdn.anthropic.com',
     'cdn.usefathom.com',
     'browser-intake-us5-datadoghq.com',
     'http-intake.logs.us5.datadoghq.com',

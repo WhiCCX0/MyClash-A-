@@ -55,6 +55,10 @@ const BLOCK = [
   'DOMAIN-SUFFIX,datadoghq.eu,REJECT',
   'DOMAIN-SUFFIX,ab.chatgpt.com,REJECT',
   'DOMAIN-SUFFIX,oaistatsig.com,REJECT',
+  // Block Sift globally, including the exact host used by Claude.
+  'DOMAIN,s-cdn.anthropic.com,REJECT',
+  'DOMAIN-SUFFIX,siftscience.com,REJECT',
+  'DOMAIN-SUFFIX,sift.com,REJECT',
   // Targeted event collection and browser analytics; no broad Segment/Fathom or Datadog block.
   'DOMAIN,api.segment.io,REJECT',
   'DOMAIN,a-api.anthropic.com,REJECT',
@@ -107,8 +111,6 @@ const ROUTE = [
   'DOMAIN,anthropic.com.cdn.cloudflare.net,Claude固定出口',
   // Anthropic-branded Ghost CMS host; use exact hostname, not the shared ghost.io suffix.
   'DOMAIN,anthropic-com.ghost.io,Claude固定出口',
-  'DOMAIN-SUFFIX,siftscience.com,Claude固定出口',
-  'DOMAIN-SUFFIX,sift.com,Claude固定出口',
   'DOMAIN-SUFFIX,growthbook.io,Claude固定出口',
   // User-requested non-Claude website sharing the Claude selector (including its subdomains).
   'DOMAIN-SUFFIX,javdb.com,Claude固定出口',
