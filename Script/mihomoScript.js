@@ -5,7 +5,7 @@
  * 本仓库：https://github.com/WhiCCX0/MyClash-A-
  * 脚本链接：https://raw.githubusercontent.com/WhiCCX0/MyClash-A-/main/Script/mihomoScript.js
  * 附加功能：Claude 固定出口、Gemini Web / AI Studio 独立分流（构建时自动注入）
- * 构建基于上游提交：ca1d6ffc6e3b6b59f978d4f67e479b1e4a9bdc30
+ * 构建基于上游提交：9df1640f945a962f0978ff879e31034b68653afe
  * 友情推荐，非常好用、省电且内存占用低的代理软件：https://github.com/appshubcc/Bettbox
  */
 
@@ -59,6 +59,7 @@ const ruleOptionsEnable = {
   韩国: false, // 韩国节点策略组
   英国: false, // 英国节点策略组
   法国: false, // 法国节点策略组
+  德国: false, // 德国节点策略组
   加拿大: false, // 加拿大节点策略组
   澳大利亚: false, // 澳大利亚节点策略组
   俄罗斯: false, // 俄罗斯节点策略组
@@ -213,57 +214,64 @@ const nodeGroupConfigs = [
     name: '韩国',
     type: 'region',
     flag: '🇰🇷',
-    regex: /🇰🇷|韩国|南韩|首尔|釜山|(?<![A-Za-z])(?:KR|KOR)(?![A-Za-z])|korea|seoul/i,
+    regex: /🇰🇷|韩国|南韩|首尔|釜山|(?<![A-Za-z])(?:KR|KOR)(?![A-Za-z])|korea/i,
     icon: `${iconBaseUrl}Korea.svg`,
   },
   {
     name: '英国',
     type: 'region',
     flag: '🇬🇧',
-    regex: /🇬🇧|英国|伦敦|曼彻斯特|(?<![A-Za-z])(?:UK|GB)(?![A-Za-z])|united\s*kingdom|britain|england|london/i,
+    regex:
+      /🇬🇧|英国|伦敦|曼彻斯特|(?<![A-Za-z])UK(?![A-Za-z])|(?:^|[^\d\s])\s*(?<![A-Za-z])GBR?(?![A-Za-z])|united\s*kingdom|britain|england/i,
     icon: `${iconBaseUrl}UnitedKingdom.svg`,
   },
   {
     name: '法国',
     type: 'region',
     flag: '🇫🇷',
-    regex: /🇫🇷|法国|巴黎|马赛|(?<![A-Za-z])FR(?![A-Za-z])|france|paris/i,
+    regex: /🇫🇷|法国|巴黎|马赛|(?<![A-Za-z])FRA?(?![A-Za-z])|france/i,
     icon: `${iconBaseUrl}France.svg`,
+  },
+  {
+    name: '德国',
+    type: 'region',
+    flag: '🇩🇪',
+    regex: /🇩🇪|德国|柏林|慕尼黑|法兰克福|(?<![A-Za-z])DEU?(?![A-Za-z])|germany/i,
+    icon: `${iconBaseUrl}Germany.svg`,
   },
   {
     name: '加拿大',
     type: 'region',
     flag: '🇨🇦',
-    regex: /🇨🇦|加拿大|多伦多|温哥华|蒙特利尔|(?<![A-Za-z])CA(?![A-Za-z])|canada|toronto|vancouver|montreal/i,
+    regex: /🇨🇦|加拿大|多伦多|温哥华|蒙特利尔|(?<![A-Za-z])CAN?(?![A-Za-z])|canada/i,
     icon: `${iconBaseUrl}Canada.svg`,
   },
   {
     name: '澳大利亚',
     type: 'region',
     flag: '🇦🇺',
-    regex:
-      /🇦🇺|澳大利亚|澳洲|悉尼|墨尔本|布里斯班|珀斯|(?<![A-Za-z])AUS?(?![A-Za-z])|australia|sydney|melbourne|brisbane|perth/i,
+    regex: /🇦🇺|澳大利亚|澳洲|悉尼|墨尔本|布里斯班|珀斯|(?<![A-Za-z])AUS?(?![A-Za-z])|australia/i,
     icon: `${iconBaseUrl}Australia.svg`,
   },
   {
     name: '俄罗斯',
     type: 'region',
     flag: '🇷🇺',
-    regex: /🇷🇺|俄罗斯|俄国|莫斯科|圣彼得堡|(?<![A-Za-z])(?:RU|RUS)(?![A-Za-z])|russia|moscow/i,
+    regex: /🇷🇺|俄罗斯|俄国|莫斯科|圣彼得堡|(?<![A-Za-z])RUS?(?![A-Za-z])|russia/i,
     icon: `${iconBaseUrl}Russia.svg`,
   },
   {
     name: '印度',
     type: 'region',
     flag: '🇮🇳',
-    regex: /🇮🇳|印度|孟买|新德里|班加罗尔|(?<![A-Za-z])(?:IN|IND)(?![A-Za-z])|india|mumbai|delhi|bangalore/i,
+    regex: /🇮🇳|印度|孟买|新德里|班加罗尔|(?<![A-Za-z])IND?(?![A-Za-z])|india/i,
     icon: `${iconBaseUrl}India.svg`,
   },
   {
     name: '马来西亚',
     type: 'region',
     flag: '🇲🇾',
-    regex: /🇲🇾|马来西亚|吉隆坡|(?<![A-Za-z])MYS(?![A-Za-z])|malaysia|kuala\s*lumpur/i,
+    regex: /🇲🇾|马来西亚|吉隆坡|(?<![A-Za-z])MYS?(?![A-Za-z])|malaysia/i,
     icon: `${iconBaseUrl}Malaysia.svg`,
   },
 
