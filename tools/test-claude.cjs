@@ -252,7 +252,7 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
   }
   assert.ok(!cfg.rules.includes('DOMAIN-SUFFIX,datadoghq.com,REJECT'));
   assert.ok(!cfg.rules.includes('DOMAIN-KEYWORD,datadoghq,REJECT'));
-  for (const domain of ['siftscience.com', 'sift.com']) {
+  for (const domain of ['siftscience.com', 'sift.com', 'hexagon-analytics.com']) {
     const rule = 'DOMAIN-SUFFIX,' + domain + ',REJECT';
     assert.ok(BLOCK.includes(rule), file + ': missing Sift block ' + domain);
     assert.equal(firstMatchingRule(cfg.rules, domain), rule);
@@ -267,6 +267,14 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     'test.s-cdn.anthropic.com',
   ]) {
     assert.ok(firstMatchingRule(cfg.rules, host)?.endsWith(',Claude固定出口'), file + ': unexpected block for ' + host);
+  }
+  for (const host of [
+    'hexagon-cdn.com',
+    'b-1.hexagon-cdn.com',
+    'test.b-0.hexagon-cdn.com',
+    'nothexagon-analytics.com',
+  ]) {
+    assert.ok(!firstMatchingRule(BLOCK, host), file + ': overbroad Sift block for ' + host);
   }
   // Exact third-party web endpoints; telemetry collection is blocked separately.
   const thirdPartyExact = ['api-iam.intercom.io', 'nexus-websocket-a.intercom.io'];
@@ -298,6 +306,7 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     'a-api.anthropic.com',
     'a-cdn.anthropic.com',
     's-cdn.anthropic.com',
+    'b-0.hexagon-cdn.com',
     'cdn.usefathom.com',
     'browser-intake-us5-datadoghq.com',
     'http-intake.logs.us5.datadoghq.com',

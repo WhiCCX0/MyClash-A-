@@ -55,10 +55,12 @@ const BLOCK = [
   'DOMAIN-SUFFIX,datadoghq.eu,REJECT',
   'DOMAIN-SUFFIX,ab.chatgpt.com,REJECT',
   'DOMAIN-SUFFIX,oaistatsig.com,REJECT',
-  // Block Sift globally, including the exact host used by Claude.
+  // Match both CDN hosts exactly. Block Sift's reporting domains before process routing.
   'DOMAIN,s-cdn.anthropic.com,REJECT',
+  'DOMAIN,b-0.hexagon-cdn.com,REJECT',
   'DOMAIN-SUFFIX,siftscience.com,REJECT',
   'DOMAIN-SUFFIX,sift.com,REJECT',
+  'DOMAIN-SUFFIX,hexagon-analytics.com,REJECT',
   // Targeted event collection and browser analytics; no broad Segment/Fathom or Datadog block.
   'DOMAIN,api.segment.io,REJECT',
   'DOMAIN,a-api.anthropic.com,REJECT',
