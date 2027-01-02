@@ -598,11 +598,15 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
     rawBase + 'Script/mihomoScriptLite.js',
     rawBase + 'Config/mihomoConfig.yaml',
   ];
+  const invisible =
+    /[\p{Default_Ignorable_Code_Point}--[\u200C\u200D\uFE00-\uFE0F\u{E0020}-\u{E007F}\u{E0100}-\u{E01EF}]]/gv;
   const upstreamScriptFixture = [
     '/**',
     ' * mihomo配置覆写脚本',
     ' * 原作者：AIsouler',
     ' */',
+    `// ${invisible}`,
+    `const invisible = ${invisible};`,
     "const selectBaseOption = { type: 'select' };",
     "const iconBaseUrl = '';",
     'function main(config) {',
@@ -669,6 +673,13 @@ for (const file of ['Script/mihomoScript.js', 'Script/Script.js']) {
       ['Script/mihomoScript.js', 'Script/Script.js', 'Config/mihomoConfig.yaml'],
       'Write order must remain scripts first, then config templates',
     );
+    const sample = 'H\u200BK\u00AD\u034F\u200C\u200D\uFE0F\u{E0020}\u{E007F}\u{E0100}\u{E01EF}\u{E0001}';
+    for (const [file, source] of writes.slice(0, 2)) {
+      assert.ok(source.includes(`// ${invisible}`), file + ' 保留注释中的正则文本');
+      const compiled = vm.runInNewContext(source + '\ninvisible');
+      assert.equal(compiled.flags, 'gu', file + ' 使用 ES2020 正则');
+      assert.equal(sample.replace(compiled, ''), sample.replace(invisible, ''), file + ' 保留上游不可见字符语义');
+    }
     assert.deepEqual(logs, [
       'Anthropic canonical rules: ' + parsed.length,
       'Script/mihomoScript.js built at ' + testSha,

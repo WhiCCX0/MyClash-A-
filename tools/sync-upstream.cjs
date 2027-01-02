@@ -121,6 +121,23 @@ function buildScript(rawSource, nodeName, anthropicRules, geminiCfg) {
   return built;
 }
 
+// 路由注入通过逐字校验后，再为 ES2020 编译上游的 Unicode 集合差。
+// 仅处理「默认可忽略字符减去一组码点区间」，其他新语法仍由 ES2020 检查拦截。
+function compileInvisibleChars(source) {
+  const espree = require(require.resolve('espree', { paths: [__dirname + '/../Test'] }));
+  const { tokens } = espree.parse(source, { ecmaVersion: 2024, tokens: true });
+  const prefix = String.raw`[\p{Default_Ignorable_Code_Point}--`;
+  for (const { regex, start, end } of tokens.reverse()) {
+    if (regex?.flags !== 'gv' || !regex.pattern.startsWith(prefix)) continue;
+    const excluded = regex.pattern.slice(prefix.length, -1);
+    if (!/^\[(?:\\u(?:[0-9a-f]{4}|\{[0-9a-f]+\})-?)+\]$/i.test(excluded)) continue;
+    // 先排除有语义的字符，再匹配同一码点。u 保证补充平面字符不会被拆开。
+    const literal = String.raw`/(?!${excluded})\p{Default_Ignorable_Code_Point}/gu`;
+    source = source.slice(0, start) + literal + source.slice(end);
+  }
+  return source;
+}
+
 async function main({
   fetchImpl = fetch,
   readFileSync = fs.readFileSync,
@@ -150,7 +167,7 @@ async function main({
           fetchImpl,
         );
         const built = buildScript(rawSource, cfg.node_name, anthropicRules, geminiCfg);
-        return [file, applyForkHeader(built, file, meta.sha)];
+        return [file, applyForkHeader(compileInvisibleChars(built), file, meta.sha)];
       }),
     ),
     Promise.all(
